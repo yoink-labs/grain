@@ -1,0 +1,138 @@
+# Grain: build plan
+
+Milestones in order. Each has acceptance criteria; a milestone is done when all of them are met and summarised to arul (done / next / needs). Picture quality is the #1 priority, so the image pipeline and look harness come first and keep running as regression checks for the rest of the project.
+
+Status key: ☐ not started · ◐ in progress · ☑ done
+
+---
+
+## M0 · Foundation ◐
+
+Repo, build and test plumbing so every later milestone is fast to iterate on.
+
+- Docs: SPEC, ARCHITECTURE, PLAN.
+- `Packages/DevelopKit` (DevelopCore, DevelopKit, CaptureKit, `look-render`), Swift 6, iOS 18 / macOS 15.
+- XcodeGen `project.yml` → iOS app `CameraApp` with brand config (`Config/Brand.xcconfig`, `AppBrand`).
+- Mock capture source; app launches in the Simulator showing a mock viewfinder.
+- Fixtures: `scripts/fetch-fixtures.sh` + `Fixtures/README.md` (source + licence per file); RAWs gitignored.
+
+**Accept when**
+- `swift build` and `swift test` pass for the package on macOS.
+- `xcodegen generate && xcodebuild build` passes for iPhone simulator and iPhone Duo simulator.
+- Renaming the app = editing `APP_DISPLAY_NAME` in one file.
+- `scripts/fetch-fixtures.sh` re-runs idempotently with checksum verification.
+
+## M1 · Image pipeline + look harness ◐ (top priority)
+
+- `DevelopCore`: colour math (transfer functions, OKLab/OKLCh, CAT), tone curve, colour grade, gamut mapping, look registry (`cream@1`, `punch@1`, `night@1`, `neutral@1`), recipes + adjustments, cube baking.
+- `DevelopKit`: `RAWDecoder` (CIRAWFilter, RAW 9 when available), develop graph (halation, shaper + cube, resize, output sharpening, grain), encoders (HEIF/JPEG, Display P3, EXIF), stats (histogram, clipping, mean Lab).
+- `look-render` CLI: render any DNG with any look/adjustments; `contact` mode writes before/after sheets (neutral vs each look) to `docs/look-tests/`; `check` mode runs fixture regression checks.
+- Regression tests (ARCHITECTURE §4.5): neutral grays, skin hue, highlight roll-off, frozen look versions.
+
+**Accept when**
+- Every fixture renders in all four looks without errors; contact sheets committed under `docs/look-tests/`.
+- Numeric checks pass: mid-gray chroma < 0.012 in every look; skin hue shift < 6°; no hard clip at +4.5 stops; tone curves monotonic.
+- Output sharpening visible at 100% on exports (no halos at default).
+- Full-res 12 MP develop < 1.5 s on an M-series Mac (proxy for device; real numbers in M3).
+- **arul reviews the contact sheets** and signs off on the direction of Cream / Punch / Night (iterate here before building more UI).
+
+## M2 · Camera core ☐
+
+- `CameraController` actor (custom executor), `AVCaptureSource`, permissions, interruptions, runtime-error recovery.
+- Bayer RAW capture on 1x / 0.5x / tele; processed fallback for front and non-RAW lenses (with badge).
+- `PhotoStore` ingest (atomic original-first writes), quick develop thumbnail.
+- Live preview in a Metal view with the selected look (initial uncalibrated `displayToScene`).
+- Camera screen (compact layout): look strip, shutter, lens pills, last-shot thumbnail.
+
+**Accept when**
+- Runs in Simulator with the mock source end-to-end (capture → library → thumbnail with look).
+- Unit tests: capture continuation resumes exactly once (success/error/cancel); store ingest is atomic (kill-simulation test); orphan cleanup.
+- UI test on the simulator: launch → mock capture ×3 → three photos in the library.
+- On device (TestFlight build): RAW DNGs are unprocessed Bayer, 0 crashes in a 200-shot session.
+
+## M3 · Viewfinder match (device) ☐
+
+- Calibration tool (debug-only screen): captures RAW + preview-frame pairs, fits `displayToScene` per device family, exports JSON.
+- Ship calibrated defaults; per-look AE bias; thermal quality tiers.
+
+**Accept when**
+- On 2+ device families: mean ΔE2000 between the preview frame and the developed RAW (same look, downscaled) ≤ 5, and mean luminance difference ≤ 0.2 EV, on a 20-scene test set.
+- Preview holds 30 fps at nominal thermal state.
+
+## M4 · Camera chrome ☐
+
+Flash, aspect ratios (correct 9:16), timer 3/10 s, burst 3/5, grid, level, mute shutter (region-aware), EV compensation + tap/long-press AE/AF lock, volume-button / Camera Control shutter, Camera Control look picker + EV slider, macro toggle, default lens, mirrored front camera, Adjust sheet (Tone/Color/Texture + More), Night suggestion.
+
+**Accept when**
+- Each feature works with the mock source in Simulator and has a UI/unit test where testable (timer countdown, burst grouping, aspect crop in recipe, AE/AF lock state machine).
+- Captured recipe reflects camera adjustments, aspect and look.
+- VoiceOver walk-through of the camera screen passes (every control labelled).
+
+## M5 · Gallery, editor, export ☐
+
+Filmstrip + grid, viewer, editor (look switch, sliders, crop/rotate/flip, compare, undo/redo, look-version update), share, export JPEG/HEIF with size/quality, auto-export to Photos (+ optional DNG alternate resource), import from Photos/Files, Trash, retention policy, storage view.
+
+**Accept when**
+- Non-destructive: original bytes unchanged after any edit (hash test); recipe round-trips.
+- Export matches the editor preview (ΔE ≤ 2 at the same size).
+- Retention/trash purge logic unit-tested with an injected clock (no purge in the future, favourites exempt).
+- 1,000-photo library scrolls at 60 fps in the grid (Simulator with generated library).
+
+## M6 · iPhone Duo + iPad layouts ☐
+
+Wide layout, Seated tripod layout (`ArrangementView` `.split`), Standing, subject preview (`CameraCaptureAccessory`), rear-camera selfie via direction coordinator, before/after across the fold, fold-aware controls (`ReservedRegion`), iPad.
+
+**Accept when**
+- Snapshot set of the camera, gallery and editor in: iPhone 17 / 17 Pro Max / 17e, iPhone Duo simulator (every pose the simulator offers), iPad. No letterboxing anywhere; no control inside an active division region.
+- Pose changes don't restart the capture session (test via the layout model with simulated geometry).
+- On a real Duo (TestFlight): subject preview, rear selfie and Seated mode verified; arul signs off.
+
+## M7 · Capture extensions ☐
+
+Factor `CameraUI` out of the app; Locked Camera Capture extension; Control Center control + `CameraCaptureIntent`; Action Button; App Shortcut; ingest of locked-session captures.
+
+**Accept when**
+- Builds and installs with all extensions; control appears in Control Center gallery in Simulator.
+- On device: capture from Lock Screen → photo appears in the app library on next unlock; extension stays within memory limits over a 30-shot session.
+
+## M8 · Trial + unlock ☐
+
+`EntitlementStore`, `TrialPolicy`, paywall, Settings row, restore, Family Sharing, StoreKit configuration file.
+
+**Accept when**
+- Trial policy unit tests (fresh install, reinstall with Keychain stamp, clock moved back, AppTransaction earlier than Keychain).
+- StoreKit testing in Xcode: purchase, restore, refund/revocation, Ask to Buy.
+- Locked state rules match SPEC §12 (capture/edit locked, existing photos viewable/shareable).
+- Product created in App Store Connect by arul (needs: price confirmation).
+
+## M9 · Night burst-merge (optional) ☐
+
+Spike → decide. Locked-exposure Bayer burst, alignment, robust merge, EXR original.
+
+**Accept when**
+- On a 15-scene night set, merged Night beats single-frame Night in blind review (arul) and shadow noise (measured) by a clear margin, and capture-to-ready ≤ 3 s. Otherwise: shelve, keep single-frame Night.
+
+## M10 · Polish, performance, accessibility ☐
+
+Onboarding, empty states, icon, haptics, Dynamic Type/Reduce Motion/Contrast, privacy manifest, thermal/memory hardening, launch time, crash-free soak tests, String Catalog review.
+
+**Accept when**
+- Cold launch to live viewfinder < 1 s on a recent iPhone.
+- 0 crashes across a scripted 1-hour soak on device (capture, switch looks, gallery, export, pose changes on Duo).
+- Accessibility audit (Xcode Accessibility Inspector) clean on every screen.
+
+## M11 · TestFlight ☐
+
+Xcode Cloud workflow, TestFlight internal group ("Yoink Internal"), test plan for arul (devices: Duo + one older RAW phone such as iPhone 13/14). No App Store submission until arul asks.
+
+**Accept when**
+- Build on TestFlight, test notes written, arul has a checklist of what to try on each device.
+
+---
+
+## What we need from arul (running list)
+
+1. Review M1 look contact sheets (`docs/look-tests/`) and give direction.
+2. Answers to SPEC §18 open questions (export after trial, price, default retention, Night hint, subtitle, crash reporting).
+3. Later: a few of his own iPhone/Duo DNGs (daylight people, foliage, night street, lamp-lit room): the best fixtures, no licensing questions.
+4. Later: App Store Connect app record + non-consumable product (bundle id `dev.yoinklabs.filmcam`), TestFlight group, Xcode Cloud connection.
