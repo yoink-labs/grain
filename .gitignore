@@ -1,0 +1,15 @@
+# Downloaded RAW test fixtures (see Fixtures/README.md, scripts/fetch-fixtures.sh)
+Fixtures/raw/
+
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.local.xcconfig
+.DS_Store
+# Never commit keys
+*.p8
+.env
