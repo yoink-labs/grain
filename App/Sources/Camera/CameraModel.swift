@@ -1,0 +1,201 @@
+import CaptureKit
+import CoreImage
+import DevelopCore
+import DevelopKit
+import Foundation
+import Observation
+import Synchronization
+import UIKit
+
+enum TimerSetting: Int, CaseIterable { case off = 0, three = 3, ten = 10 }
+enum BurstSetting: Int, CaseIterable { case off = 1, three = 3, five = 5 }
+
+/// Latest preview frame, shared between the frame task and the Metal views (any thread).
+final class PreviewFrameStore: Sendable {
+    private let latest = Mutex<CIImage?>(nil)
+    func set(_ image: CIImage) { latest.withLock { $0 = image } }
+    func get() -> CIImage? { latest.withLock { $0 } }
+}
+
+/// Look parameters the frame task reads off the main actor.
+final class PreviewLookBox: Sendable {
+    private let value: Mutex<LookParameters>
+    init(_ parameters: LookParameters) { value = Mutex(parameters) }
+    func set(_ parameters: LookParameters) { value.withLock { $0 = parameters } }
+    func get() -> LookParameters { value.withLock { $0 } }
+}
+
+/// Camera screen state. UI binds to this; all camera work goes through `CaptureSource`.
+@MainActor @Observable
+final class CameraModel {
+    let source: any CaptureSource
+    let frames = PreviewFrameStore()
+
+    var look: LookID = .cream { didSet { lookChanged() } }
+    var adjustments: [LookID: Adjustments] = [:]
+    var lenses: [CameraLens] = []
+    var lensID: String?
+    var flash: FlashMode = .off
+    var timer: TimerSetting = .off
+    var burst: BurstSetting = .off
+    var aspect: AspectRatio = .fourThree
+    var exposureBias: Double = 0
+    var showGrid = false
+    var subjectPreviewEnabled = true
+
+    var countdown: Int?
+    var isCapturing = false
+    var flashOverlay = false
+    var lastThumbnail: UIImage?
+    var message: String?
+    var lookBanner: String?
+
+    /// Hands a capture to the library (set by AppModel).
+    var onCapture: (@MainActor (CapturedPhoto, EditRecipe, UUID?) async -> Void)?
+
+    /// Look parameters read by the frame task (off main).
+    private let previewParameters = PreviewLookBox(LookRegistry.latest(.cream).parameters)
+    private var frameTask: Task<Void, Never>?
+    private var bannerTask: Task<Void, Never>?
+    private var countdownTask: Task<Void, Never>?
+
+    init(source: any CaptureSource) {
+        self.source = source
+    }
+
+    var currentLens: CameraLens? { lenses.first { $0.id == lensID } }
+    var currentParameters: LookParameters {
+        (adjustments[look] ?? .zero).applied(to: LookRegistry.latest(look).parameters)
+    }
+
+    func start() async {
+        let caps = await source.capabilities()
+        lenses = caps.lenses
+        lensID = lensID ?? caps.lenses.first { $0.position == .back && $0.zoomFactor == 1 }?.id
+        do {
+            try await source.configure(configuration)
+            try await source.start()
+        } catch {
+            message = "Camera unavailable"
+            return
+        }
+        startFrameTask()
+    }
+
+    func stop() async {
+        frameTask?.cancel()
+        frameTask = nil
+        await source.stop()
+    }
+
+    private var configuration: CaptureConfiguration {
+        CaptureConfiguration(lensID: lensID, flash: flash, lookMeteringBias: currentParameters.meteringBias)
+    }
+
+    private func startFrameTask() {
+        frameTask?.cancel()
+        let stream = source.previewFrames()
+        let store = frames
+        let params = previewParameters
+        frameTask = Task.detached(priority: .userInitiated) {
+            for await frame in stream {
+                if Task.isCancelled { break }
+                let looked = Developer.shared.previewLook(frame.image, parameters: params.get())
+                store.set(looked)
+            }
+        }
+    }
+
+    // MARK: Look
+
+    func select(_ newLook: LookID) {
+        guard newLook != look else { return }
+        look = newLook
+    }
+
+    func cycleLook(by step: Int) {
+        let all = LookID.userFacing
+        guard let i = all.firstIndex(of: look) else { return }
+        select(all[(i + step + all.count) % all.count])
+    }
+
+    private func lookChanged() {
+        let params = currentParameters
+        previewParameters.set(params)
+        UISelectionFeedbackGenerator().selectionChanged()
+        lookBanner = look.displayName
+        bannerTask?.cancel()
+        bannerTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { self?.lookBanner = nil }
+        }
+        Task { try? await source.configure(configuration) }
+    }
+
+    // MARK: Lens / exposure
+
+    func selectLens(_ id: String) {
+        lensID = id
+        Task { try? await source.configure(configuration) }
+    }
+
+    func setFlash(_ mode: FlashMode) {
+        flash = mode
+        Task { try? await source.configure(configuration) }
+    }
+
+    func setExposureBias(_ ev: Double) {
+        exposureBias = (ev * 3).rounded() / 3
+        let value = exposureBias
+        Task { await source.setExposureBias(value) }
+    }
+
+    func focus(at point: CGPoint, lock: Bool) {
+        Task { await source.focusAndExpose(at: point, lock: lock) }
+    }
+
+    // MARK: Capture
+
+    func shutterPressed() {
+        if countdown != nil {   // tap again cancels the timer
+            countdownTask?.cancel()
+            countdown = nil
+            return
+        }
+        guard !isCapturing else { return }
+        if timer == .off {
+            Task { await captureSequence() }
+        } else {
+            countdownTask = Task { [weak self] in
+                guard let self else { return }
+                for remaining in stride(from: timer.rawValue, to: 0, by: -1) {
+                    countdown = remaining
+                    try? await Task.sleep(for: .seconds(1))
+                    if Task.isCancelled { return }
+                }
+                countdown = nil
+                await captureSequence()
+            }
+        }
+    }
+
+    private func captureSequence() async {
+        isCapturing = true
+        defer { isCapturing = false }
+        let burstID = burst == .off ? nil : UUID()
+        for _ in 0..<burst.rawValue {
+            let recipe = EditRecipe(look: look, adjustments: adjustments[look] ?? .zero)
+            flashOverlay = true
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            do {
+                let photo = try await source.capture(CaptureRequest(recipe: recipe, burstID: burstID, aspect: aspect))
+                flashOverlay = false
+                await onCapture?(photo, recipe, burstID)
+            } catch {
+                flashOverlay = false
+                message = "Capture failed"
+                return
+            }
+        }
+    }
+}

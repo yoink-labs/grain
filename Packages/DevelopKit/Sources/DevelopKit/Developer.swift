@@ -116,6 +116,15 @@ public final class Developer: Sendable {
         return image
     }
 
+    // MARK: Preview look
+
+    /// Applies a look to a display-referred frame (camera preview, processed capture) through a
+    /// small cube baked as `look ∘ displayToScene` (ARCHITECTURE §4.3). Cheap enough per frame.
+    public func previewLook(_ frame: CIImage, parameters: LookParameters,
+                            displayToScene: DisplayToScene = .neutralInverse, cubeSize: Int = 33) -> CIImage {
+        applyCube(frame, cube: cube(for: parameters, size: cubeSize, displayDomain: displayToScene), shaped: false)
+    }
+
     // MARK: Cube
 
     public func cube(for params: LookParameters, size: Int, displayDomain: DisplayToScene? = nil) -> LookCube {

@@ -70,15 +70,31 @@ public struct RAWDecoder: Sendable {
     }
 
     /// Scene-linear image + metadata. Apple's look processing is switched off so we own tone and colour.
+    /// Tries the requested (or newest) decoder first, then older ones: a decoder whose on-demand
+    /// resources aren't present (e.g. RAW 9 models in the Simulator) yields no image.
     public func decode(_ source: DevelopSource, settings: Settings) throws -> (CIImage, SourceInfo) {
-        let filter = try makeFilter(source)
-        let versions = filter.supportedDecoderVersions
-        if let wanted = settings.decoderVersion, let match = versions.first(where: { $0.rawValue == wanted }) {
-            filter.decoderVersion = match
-        } else if let newest = versions.last {
-            filter.decoderVersion = newest
+        let probe = try makeFilter(source)
+        var versions = Array(probe.supportedDecoderVersions.reversed())   // newest first
+        if let wanted = settings.decoderVersion, let i = versions.firstIndex(where: { $0.rawValue == wanted }) {
+            versions.insert(versions.remove(at: i), at: 0)
         }
+        if versions.isEmpty { versions = [probe.decoderVersion] }
+        var tried: [String] = []
+        for version in versions {
+            let filter = try makeFilter(source)
+            filter.decoderVersion = version
+            configure(filter, settings)
+            if let image = filter.outputImage, !image.extent.isEmpty, !image.extent.isInfinite {
+                let info = SourceInfo(iso: Self.iso(from: filter.properties), cameraModel: Self.model(from: filter.properties),
+                                      nativeSize: filter.nativeSize, decoderVersion: version.rawValue, isRAW: true)
+                return (image, info)
+            }
+            tried.append(version.rawValue)
+        }
+        throw DevelopError.decodeFailed("no decoder produced an image (tried \(tried.joined(separator: ", ")))")
+    }
 
+    private func configure(_ filter: CIRAWFilter, _ settings: Settings) {
         // Scene-referred linear output (WWDC21 "Capture and process ProRAW images").
         filter.boostAmount = 0
         filter.boostShadowAmount = 0
@@ -96,13 +112,6 @@ public struct RAWDecoder: Sendable {
         }
         filter.scaleFactor = Float(min(max(settings.scaleFactor, 0.02), 1))
         filter.isDraftModeEnabled = settings.draft
-
-        guard let image = filter.outputImage else {
-            throw DevelopError.decodeFailed("decoder \(filter.decoderVersion.rawValue) produced no image")
-        }
-        let info = SourceInfo(iso: Self.iso(from: filter.properties), cameraModel: Self.model(from: filter.properties),
-                              nativeSize: filter.nativeSize, decoderVersion: filter.decoderVersion.rawValue, isRAW: true)
-        return (image, info)
     }
 
     /// Reads ISO and size without decoding pixels.

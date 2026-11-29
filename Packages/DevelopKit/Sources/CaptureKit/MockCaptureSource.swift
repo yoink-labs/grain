@@ -2,6 +2,7 @@ import CoreImage
 import DevelopCore
 import DevelopKit
 import Foundation
+import os
 import Synchronization
 
 /// Camera stand-in for the Simulator, SwiftUI previews and UI tests (no camera there).
@@ -34,14 +35,24 @@ public final class MockCaptureSource: CaptureSource {
     public init(fixtures: [URL], frameRate: Double = 30) {
         self.fixtures = fixtures
         self.frameRate = frameRate
-        if let first = fixtures.first,
-           let (img, _) = try? Developer.shared.develop(.rawFile(first), recipe: EditRecipe(look: .neutral),
-                                                       options: DevelopOptions.screen(1600)) {
-            // Preview frames are display-referred, like AVCaptureVideoDataOutput's.
-            base = img
+        let log = Logger(subsystem: "dev.yoinklabs.camera", category: "mock")
+        var developed: CIImage?
+        if let first = fixtures.first {
+            do {
+                // Preview frames are display-referred, like AVCaptureVideoDataOutput's. Render once to
+                // a bitmap so per-frame work doesn't re-decode the RAW.
+                let (img, info) = try Developer.shared.develop(.rawFile(first), recipe: EditRecipe(look: .neutral),
+                                                               options: DevelopOptions.screen(1600))
+                let cg = try Developer.shared.cgImage(img)
+                developed = CIImage(cgImage: cg)
+                log.info("mock preview from \(first.lastPathComponent, privacy: .public), decoder \(info.decoderVersion ?? "?", privacy: .public)")
+            } catch {
+                log.error("mock fixture develop failed: \(String(describing: error), privacy: .public)")
+            }
         } else {
-            base = MockCaptureSource.testChart()
+            log.info("no mock fixtures bundled; using test chart")
         }
+        base = developed ?? MockCaptureSource.testChart()
     }
 
     public func capabilities() async -> CaptureCapabilities {
