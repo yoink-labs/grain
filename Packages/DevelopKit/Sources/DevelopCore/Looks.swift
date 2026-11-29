@@ -59,7 +59,7 @@ public enum LookRegistry {
     static let neutral1 = LookParameters(
         exposure: 0,
         whiteBalance: .init(mired: 0, tint: 0),
-        tone: .init(mid: 0.46, slope: 0.19, black: 0.0, white: 1.0, toe: 1.8, shoulder: 1.6, huePreservation: 0.4),
+        tone: .init(mid: 0.46, slope: 0.21, black: 0.0, white: 1.0, toe: 1.6, shoulder: 2.2, huePreservation: 0.4, shoulderStart: 1.0, toeStart: 0.8, shadowSlope: 0.165),
         color: .init(saturation: 0, skinProtection: 0, skinLightness: 0, split: .none, bands: []),
         texture: .init(grainAmount: 0, grainSize: 0.2, halationAmount: 0, halationThreshold: 3),
         detail: .init(sharpen: 0.4, noiseReductionBase: 0.05, noiseReductionPerStop: 0.08),
@@ -73,12 +73,12 @@ public enum LookRegistry {
     static let cream1 = LookParameters(
         exposure: 0,
         whiteBalance: .init(mired: 9, tint: 0.8),
-        tone: .init(mid: 0.47, slope: 0.175, black: 0.043, white: 0.953, toe: 1.6, shoulder: 1.5, huePreservation: 0.45),
+        tone: .init(mid: 0.47, slope: 0.195, black: 0.043, white: 0.975, toe: 1.5, shoulder: 1.9, huePreservation: 0.45, shoulderStart: 0.8, toeStart: 0.7, shadowSlope: 0.15),
         color: .init(
             saturation: -0.10,
             skinProtection: 0.85,
             skinLightness: 0.012,
-            split: .init(shadowHue: 195, shadowAmount: 0.014, highlightHue: 44, highlightAmount: 0.010, balance: 0.15),
+            split: .init(shadowHue: 205, shadowAmount: 0.012, highlightHue: 44, highlightAmount: 0.013, balance: -0.1),
             bands: [
                 HueBand(hue: 135, width: 45, saturation: -0.08, hueShift: 12, lightness: -0.01),   // greens → teal
                 HueBand(hue: 102, width: 28, saturation: -0.10, hueShift: -4),                     // yellows: less, toward orange
@@ -96,7 +96,7 @@ public enum LookRegistry {
     static let punch1 = LookParameters(
         exposure: 0,
         whiteBalance: .init(mired: 0, tint: -1.0),
-        tone: .init(mid: 0.465, slope: 0.205, black: 0.024, white: 0.97, toe: 2.0, shoulder: 1.6, huePreservation: 0.5),
+        tone: .init(mid: 0.465, slope: 0.22, black: 0.024, white: 0.975, toe: 2.0, shoulder: 2.2, huePreservation: 0.5, shoulderStart: 1.0, toeStart: 0.9, shadowSlope: 0.175),
         color: .init(
             saturation: 0.05,
             skinProtection: 0.8,
@@ -120,10 +120,10 @@ public enum LookRegistry {
     static let night1 = LookParameters(
         exposure: -0.1,
         whiteBalance: .init(mired: -6, tint: 0),
-        tone: .init(mid: 0.43, slope: 0.17, black: 0.027, white: 0.96, toe: 1.4, shoulder: 1.15, huePreservation: 0.65),
+        tone: .init(mid: 0.43, slope: 0.18, black: 0.027, white: 0.95, toe: 1.3, shoulder: 1.4, huePreservation: 0.65, shoulderStart: 0.5, toeStart: 0.8, shadowSlope: 0.14),
         color: .init(
             saturation: -0.05,
-            skinProtection: 0.6,
+            skinProtection: 0.75,
             skinLightness: 0,
             split: .init(shadowHue: 205, shadowAmount: 0.006, highlightHue: 45, highlightAmount: 0.008, balance: 0.3),
             bands: []

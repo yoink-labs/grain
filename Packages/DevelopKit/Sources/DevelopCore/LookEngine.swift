@@ -30,7 +30,7 @@ public struct LookEngine: Sendable {
         }
         shadowTint = direction(split.shadowHue, split.shadowAmount)
         highlightTint = direction(split.highlightHue, split.highlightAmount)
-        splitPivot = 0.6 + 0.15 * split.balance
+        splitPivot = 0.55 + 0.15 * split.balance
     }
 
     /// Scene-linear P3 → display-linear P3 in 0…1.
@@ -77,8 +77,8 @@ public struct LookEngine: Sendable {
         // Split tone, weighted by lightness around the pivot; skin only gets a little of it.
         if shadowTint != .zero || highlightTint != .zero {
             // Shadow tint fades out toward pure black so blacks stay clean, not coloured fog.
-            let ws = ColorMath.smoothstep(0.08, 0.32, lightness) * (1 - ColorMath.smoothstep(0.2, splitPivot + 0.2, lightness)) * protect
-            let wh = ColorMath.smoothstep(splitPivot - 0.2, 0.97, lightness) * (1 - 0.5 * color.skinProtection * skin)
+            let ws = ColorMath.smoothstep(0.06, 0.25, lightness) * (1 - ColorMath.smoothstep(0.25, splitPivot, lightness)) * protect
+            let wh = ColorMath.smoothstep(splitPivot - 0.1, 0.95, lightness) * (1 - 0.5 * color.skinProtection * skin)
             lab.y += ws * shadowTint.x + wh * highlightTint.x
             lab.z += ws * shadowTint.y + wh * highlightTint.y
         }

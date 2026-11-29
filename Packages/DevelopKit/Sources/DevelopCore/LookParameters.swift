@@ -19,21 +19,35 @@ public struct ToneCurve: Codable, Hashable, Sendable {
     public var shoulder: Double
     /// 0 = per-channel tone (film-like highlight desaturation), 1 = luminance-ratio (hue preserving).
     public var huePreservation: Double
+    /// Stops above mid-gray where the shoulder starts (straight line below it).
+    public var shoulderStart: Double
+    /// Stops below mid-gray where the toe starts.
+    public var toeStart: Double
+    /// Display units per stop below mid-gray (display curves are shallower in the shadows).
+    public var shadowSlope: Double
 
-    public init(mid: Double, slope: Double, black: Double, white: Double, toe: Double, shoulder: Double, huePreservation: Double) {
+    public init(mid: Double, slope: Double, black: Double, white: Double, toe: Double, shoulder: Double,
+                huePreservation: Double, shoulderStart: Double = 1, toeStart: Double = 0.5, shadowSlope: Double? = nil) {
         self.mid = mid; self.slope = slope; self.black = black; self.white = white
         self.toe = toe; self.shoulder = shoulder; self.huePreservation = huePreservation
+        self.shoulderStart = shoulderStart; self.toeStart = toeStart
+        self.shadowSlope = shadowSlope ?? slope
     }
 
     /// Display-encoded output for a scene-linear input.
     public func apply(_ linear: Double) -> Double {
         let x = log2(max(linear, 1e-7) / 0.18)
         if x >= 0 {
-            let span = white - mid
-            return mid + span * Self.softClip(x * slope / span, sharpness: shoulder)
+            let k = min(shoulderStart, (white - mid) / slope * 0.8)
+            if x <= k { return mid + slope * x }
+            let yk = mid + slope * k, span = white - yk
+            return yk + span * Self.softClip((x - k) * slope / span, sharpness: shoulder)
         } else {
-            let span = mid - black
-            return mid - span * Self.softClip(-x * slope / span, sharpness: toe)
+            let sl = shadowSlope
+            let k = min(toeStart, (mid - black) / sl * 0.8)
+            if -x <= k { return mid + sl * x }
+            let yk = mid - sl * k, span = yk - black
+            return yk - span * Self.softClip((-x - k) * sl / span, sharpness: toe)
         }
     }
 

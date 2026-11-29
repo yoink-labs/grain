@@ -38,6 +38,7 @@ public struct Adjustments: Codable, Hashable, Sendable {
 
         // Tone
         p.tone.slope *= 1 + 0.35 * c(contrast)
+        p.tone.shadowSlope *= 1 + 0.35 * c(contrast)
         let h = c(highlights)
         if h < 0 {
             p.tone.shoulder *= 1 + 0.45 * h            // softer shoulder = more roll-off
