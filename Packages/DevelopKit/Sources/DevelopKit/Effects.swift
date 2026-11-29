@@ -30,13 +30,22 @@ enum Effects {
             "inputRVector": CIVector(x: 0.6 * s, y: 0.3 * s, z: 0.1 * s, w: 0),
             "inputGVector": CIVector(x: 0.18 * s, y: 0.1 * s, z: 0.02 * s, w: 0),
             "inputBVector": CIVector(x: 0.04 * s, y: 0.02 * s, z: 0.01 * s, w: 0),
-            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
         ])
         let glow = tinted.clampedToExtent()
             .applyingGaussianBlur(sigma: max(2, 14 * k))
             .cropped(to: extent)
-        return glow.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: image])
+        return add(glow, to: image)
+    }
+
+    /// Unclamped per-pixel S + D for two opaque images.
+    /// Blend modes such as linear dodge clamp at 1 (fatal for scene-linear highlights), and zeroing
+    /// the overlay's alpha makes a colour matrix premultiply it away. Addition compositing sums the
+    /// stored values (alpha becomes 2), then alpha is reset to 1 without touching RGB.
+    static func add(_ overlay: CIImage, to image: CIImage) -> CIImage {
+        let extent = image.extent
+        return overlay.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: image])
             .cropped(to: extent)
+            .settingAlphaOne(in: extent)
     }
 
     // MARK: Output sharpening (display-encoded)
@@ -62,8 +71,13 @@ enum Effects {
         let sigma = (0.55 + 1.6 * size) * k
         // Seeded offset into the infinite random field: stable per photo.
         let ox = CGFloat(seed % 4096) * 7.3, oy = CGFloat((seed / 4096) % 4096) * 5.1
+        // CIRandomGenerator randomises alpha too; make it opaque before any colour matrix,
+        // which would otherwise unpremultiply (RGB ÷ α) and produce bright outliers.
+        let field = extent.insetBy(dx: -64, dy: -64)
         var noise = CIFilter.randomGenerator().outputImage!
             .transformed(by: CGAffineTransform(translationX: -ox, y: -oy))
+            .cropped(to: field)
+            .settingAlphaOne(in: field)
         // Monochrome, centred on zero, unit standard deviation (uniform σ = 1/√12).
         noise = noise.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0),
@@ -79,7 +93,7 @@ enum Effects {
             stdScale *= 2 * Double.pi.squareRoot() * max(sigma, 0.5)
         }
         // Encoded-space standard deviation at mid-tones.
-        let strength = amount * 0.0009 * stdScale
+        let strength = amount * 0.0007 * stdScale
         noise = noise.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: strength, y: 0, z: 0, w: 0),
             "inputGVector": CIVector(x: 0, y: strength, z: 0, w: 0),
@@ -107,13 +121,8 @@ enum Effects {
                 "inputBVector": CIVector(x: 0, y: 0, z: 3.4, w: 0),
                 "inputBiasVector": CIVector(x: 0.15, y: 0.15, z: 0.15, w: 0),
             ])
-        // Multiply (alpha 1 × alpha 1 = 1), then zero the alpha so the addition keeps the image's alpha.
         let shaped = noise.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: mask])
-            .applyingFilter("CIColorMatrix", parameters: [
-                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
-            ])
-        return shaped.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: image])
-            .cropped(to: extent)
+        return add(shaped, to: image)
     }
 }
 

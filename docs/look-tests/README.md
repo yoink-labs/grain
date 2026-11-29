@@ -13,7 +13,7 @@ Stats: clip = % of pixels with a channel ≥ 254/255; L/a/b = mean OKLab (a > 0 
 | Fixture | Camera | ISO | Neutral clip | Cream clip | Cream Δb vs neutral | Punch clip | Night clip | Time (4 looks) |
 |---|---|---|---|---|---|---|---|---|
 | [apple-iphone12pro-proraw-lake-sky](apple-iphone12pro-proraw-lake-sky.jpg) | iPhone 12 Pro | 32 | 0.0% | 0.0% | +0.0119 | 0.0% | 0.0% | 1.0s |
-| [apple-iphone13promax-bayer-stage-overexposed](apple-iphone13promax-bayer-stage-overexposed.jpg) | iPhone 13 Pro Max | 50 | 14.0% | 0.6% | +0.0073 | 14.0% | 0.2% | 1.7s |
+| [apple-iphone13promax-bayer-stage-overexposed](apple-iphone13promax-bayer-stage-overexposed.jpg) | iPhone 13 Pro Max | 50 | 14.0% | 0.5% | +0.0073 | 11.9% | 0.1% | 1.7s |
 | [apple-iphone15pro-proraw-jxl-window-stilllife](apple-iphone15pro-proraw-jxl-window-stilllife.jpg) | iPhone 15 Pro | 100 | 0.0% | 0.0% | -0.0087 | 0.0% | 0.0% | 1.0s |
 | [apple-iphone16promax-proraw-tele-eagle-sky](apple-iphone16promax-proraw-tele-eagle-sky.jpg) | iPhone 16 Pro Max | 50 | 0.0% | 0.0% | +0.0030 | 0.0% | 0.0% | 0.7s |
 | [apple-iphone6splus-bayer-backlit-street](apple-iphone6splus-bayer-backlit-street.jpg) | iPhone 6s Plus | 25 | 0.0% | 0.0% | -0.0046 | 0.0% | 0.0% | 1.4s |
@@ -21,10 +21,10 @@ Stats: clip = % of pixels with a channel ≥ 254/255; L/a/b = mean OKLab (a > 0 
 | [apple-iphone8-bayer-colorchecker-gray](apple-iphone8-bayer-colorchecker-gray.jpg) | iPhone 8 | 20 | 0.0% | 0.0% | -0.0056 | 0.0% | 0.0% | 1.7s |
 | [apple-iphonese-bayer-dim-interior](apple-iphonese-bayer-dim-interior.jpg) | iPhone SE | 160 | 0.0% | 0.0% | -0.0091 | 0.0% | 0.0% | 2.3s |
 | [apple-iphonexs-bayer-facade-ivy-dusk](apple-iphonexs-bayer-facade-ivy-dusk.jpg) | iPhone XS | 25 | 0.0% | 0.0% | -0.0096 | 0.0% | 0.0% | 1.9s |
-| [canon-eos70d-adobedng-night-street-portrait](canon-eos70d-adobedng-night-street-portrait.jpg) | Canon EOS 70D | 3200 | 0.2% | 0.2% | -0.0081 | 0.2% | 0.1% | 2.8s |
-| [google-pixel4a-bayer-forest-foliage](google-pixel4a-bayer-forest-foliage.jpg) | Pixel 4a | 55 | 2.6% | 0.6% | -0.0067 | 2.7% | 0.2% | 4.0s |
-| [honor-hrylx1-bayer-sunset-silhouette](honor-hrylx1-bayer-sunset-silhouette.jpg) | HRY-LX1 | ? | 0.1% | 0.1% | -0.0034 | 0.2% | 0.0% | 2.2s |
+| [canon-eos70d-adobedng-night-street-portrait](canon-eos70d-adobedng-night-street-portrait.jpg) | Canon EOS 70D | 3200 | 0.2% | 0.2% | -0.0081 | 0.2% | 0.1% | 2.6s |
+| [google-pixel4a-bayer-forest-foliage](google-pixel4a-bayer-forest-foliage.jpg) | Pixel 4a | 55 | 2.6% | 0.5% | -0.0067 | 2.6% | 0.2% | 4.1s |
+| [honor-hrylx1-bayer-sunset-silhouette](honor-hrylx1-bayer-sunset-silhouette.jpg) | HRY-LX1 | ? | 0.1% | 0.1% | -0.0034 | 0.1% | 0.0% | 2.3s |
 | [leica-m9-8bit-tungsten-interior](leica-m9-8bit-tungsten-interior.jpg) | M9 Digital Camera | 640 | 0.0% | 0.0% | -0.0082 | 0.0% | 0.0% | 2.0s |
 | [leica-q116-bayer-canal-foliage](leica-q116-bayer-canal-foliage.jpg) | LEICA Q (Typ 116) | 100 | 0.3% | 0.0% | -0.0086 | 0.6% | 0.0% | 2.9s |
-| [ricoh-griiix-night-street-office](ricoh-griiix-night-street-office.jpg) | RICOH GR IIIx       | 1250 | 0.1% | 0.0% | -0.0149 | 0.1% | 0.0% | 9.9s |
-| [samsung-s23plus-linear-candle-lowlight](samsung-s23plus-linear-candle-lowlight.jpg) | Galaxy S23+ | 160 | 0.2% | 0.2% | -0.0151 | 0.4% | 0.0% | 6.3s |
+| [ricoh-griiix-night-street-office](ricoh-griiix-night-street-office.jpg) | RICOH GR IIIx       | 1250 | 0.1% | 0.0% | -0.0149 | 0.1% | 0.0% | 10.9s |
+| [samsung-s23plus-linear-candle-lowlight](samsung-s23plus-linear-candle-lowlight.jpg) | Galaxy S23+ | 160 | 0.2% | 0.1% | -0.0151 | 0.3% | 0.0% | 6.4s |
