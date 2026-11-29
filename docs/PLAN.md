@@ -6,7 +6,7 @@ Status key: ☐ not started · ◐ in progress · ☑ done
 
 ---
 
-## M0 · Foundation ◐
+## M0 · Foundation ☑
 
 Repo, build and test plumbing so every later milestone is fast to iterate on.
 
@@ -22,7 +22,7 @@ Repo, build and test plumbing so every later milestone is fast to iterate on.
 - Renaming the app = editing `APP_DISPLAY_NAME` in one file.
 - `scripts/fetch-fixtures.sh` re-runs idempotently with checksum verification.
 
-## M1 · Image pipeline + look harness ◐ (top priority)
+## M1 · Image pipeline + look harness ◐ (top priority; built, awaiting arul's look review)
 
 - `DevelopCore`: colour math (transfer functions, OKLab/OKLCh, CAT), tone curve, colour grade, gamut mapping, look registry (`cream@1`, `punch@1`, `night@1`, `neutral@1`), recipes + adjustments, cube baking.
 - `DevelopKit`: `RAWDecoder` (CIRAWFilter, RAW 9 when available), develop graph (halation, shaper + cube, resize, output sharpening, grain), encoders (HEIF/JPEG, Display P3, EXIF), stats (histogram, clipping, mean Lab).
@@ -36,7 +36,7 @@ Repo, build and test plumbing so every later milestone is fast to iterate on.
 - Full-res 12 MP develop < 1.5 s on an M-series Mac (proxy for device; real numbers in M3).
 - **arul reviews the contact sheets** and signs off on the direction of Cream / Punch / Night (iterate here before building more UI).
 
-## M2 · Camera core ☐
+## M2 · Camera core ◐ (mock path, store, live look preview and compact layout done; AVFoundation source next)
 
 - `CameraController` actor (custom executor), `AVCaptureSource`, permissions, interruptions, runtime-error recovery.
 - Bayer RAW capture on 1x / 0.5x / tele; processed fallback for front and non-RAW lenses (with badge).
@@ -78,7 +78,7 @@ Filmstrip + grid, viewer, editor (look switch, sliders, crop/rotate/flip, compar
 - Retention/trash purge logic unit-tested with an injected clock (no purge in the future, favourites exempt).
 - 1,000-photo library scrolls at 60 fps in the grid (Simulator with generated library).
 
-## M6 · iPhone Duo + iPad layouts ☐
+## M6 · iPhone Duo + iPad layouts ◐ (compact/wide/Seated layouts + subject-preview accessory scaffolded and verified in the Duo simulator)
 
 Wide layout, Seated tripod layout (`ArrangementView` `.split`), Standing, subject preview (`CameraCaptureAccessory`), rear-camera selfie via direction coordinator, before/after across the fold, fold-aware controls (`ReservedRegion`), iPad.
 
@@ -127,6 +127,10 @@ Xcode Cloud workflow, TestFlight internal group ("Yoink Internal"), test plan fo
 
 **Accept when**
 - Build on TestFlight, test notes written, arul has a checklist of what to try on each device.
+
+## Status log
+
+- **2026-11-29.** M0 done. M1 built: DevelopCore look engine (Cream/Punch/Night/Neutral @1), DevelopKit Core Image pipeline, `look-render` harness (render/contact/check/probe), 16 licensed fixtures, contact sheets in `docs/look-tests/`, 14 look regression tests + 12 pipeline/store tests, all 16 fixture checks pass. Full-res 12 MP develop ≈ 0.8 s on an M-series Mac. iOS app runs in the iPhone Duo simulator with the mock camera: capture → library → gallery works; Duo closed/open/Seated layouts verified (`docs/layout/`). Xcode 27.2 does ship an iPhone Duo simulator with fold/posture control.
 
 ---
 

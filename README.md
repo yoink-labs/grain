@@ -11,3 +11,19 @@ Point, shoot, pick a style. Grain captures single-frame Bayer RAW (or ProRAW whe
 - Yoink Labs guide: [.agents/skills/yoink-labs/SKILL.md](.agents/skills/yoink-labs/SKILL.md)
 
 Business model: free download with a free trial, then a one-time non-consumable unlock. No backend, zero infra cost.
+
+## Development
+
+Requirements: Xcode 27.2+, XcodeGen (`brew install xcodegen`).
+
+```bash
+scripts/fetch-fixtures.sh            # download test RAWs (gitignored, sha256-pinned; see Fixtures/README.md)
+scripts/bootstrap.sh                 # generate Camera.xcodeproj from project.yml
+swift test --package-path Packages/DevelopKit   # look + pipeline + library tests (macOS)
+scripts/render-looks.sh              # re-render docs/look-tests/ and run fixture checks
+```
+
+- `Packages/DevelopKit`: shared pipeline (DevelopCore look math, DevelopKit Core Image develop, CaptureKit capture + library, `look-render` CLI).
+- `App/`: the iOS app (target `CameraApp`). In the Simulator it uses the mock camera (Debug builds bundle three fixture DNGs).
+- Renaming the product: change `APP_DISPLAY_NAME` in `Config/Brand.xcconfig`. Nothing else holds the name.
+- Look tests: `docs/look-tests/README.md`. Layout screenshots: `docs/layout/`.
