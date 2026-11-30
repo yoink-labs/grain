@@ -74,11 +74,14 @@ public struct RAWDecoder: Sendable {
     /// resources aren't present (e.g. RAW 9 models in the Simulator) yields no image.
     public func decode(_ source: DevelopSource, settings: Settings) throws -> (CIImage, SourceInfo) {
         let probe = try makeFilter(source)
-        var versions = Array(probe.supportedDecoderVersions.reversed())   // newest first
+        // The file's default decoder first: it is the one Apple validated for this camera.
+        // Forcing the newest decoder (e.g. "9.dng" on older files) can silently decode with the
+        // wrong colour (a strong green cast on iPhone 8 / 7 Plus DNGs), so newer versions are only
+        // a fallback for when the default produces no image.
+        var versions = [probe.decoderVersion] + probe.supportedDecoderVersions.reversed().filter { $0 != probe.decoderVersion }
         if let wanted = settings.decoderVersion, let i = versions.firstIndex(where: { $0.rawValue == wanted }) {
             versions.insert(versions.remove(at: i), at: 0)
         }
-        if versions.isEmpty { versions = [probe.decoderVersion] }
         var tried: [String] = []
         for version in versions {
             let filter = try makeFilter(source)
