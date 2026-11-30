@@ -161,9 +161,16 @@ func contact(_ args: Args) throws {
                 info = i
                 let s = try developer.stats(img)
                 stats[look] = s
-                let label = look == .neutral ? "Before · neutral develop" : look.displayName
+                let label = look == .neutral ? "Our neutral develop" : look.displayName
                 let detail = String(format: "clip %.1f%%  L %.2f  a %+.3f  b %+.3f", s.clippedFraction * 100, s.meanLab.x, s.meanLab.y, s.meanLab.z)
                 tiles.append((try developer.cgImage(img), label, detail))
+            }
+            // Sheet: iPhone default (Apple's processing) as the benchmark, then our three looks.
+            // The neutral develop is still computed above for stats and checks.
+            if let apple = try? developer.appleDefault(.rawFile(file), maxDimension: tile) {
+                let a = try developer.stats(apple)
+                tiles[0] = (try developer.cgImage(apple), "iPhone default (Apple processing)",
+                            String(format: "clip %.1f%%  L %.2f  a %+.3f  b %+.3f   (benchmark)", a.clippedFraction * 100, a.meanLab.x, a.meanLab.y, a.meanLab.z))
             }
             let title = "\(name)   ·   \(info?.cameraModel ?? "?")   ISO \(info?.iso.map { String(Int($0)) } ?? "?")   decoder \(info?.decoderVersion ?? "?")"
             if let cg = sheet(title: title, tiles: tiles, columns: 2) {
@@ -242,9 +249,18 @@ func check(_ args: Args) throws {
             }
             let n = stats[.neutral]!
             var problems: [String] = []
+            // Base colour accuracy: our neutral develop must agree with Apple's own decode of the
+            // same file (a forced newer decoder once tinted every render green; looks-vs-neutral
+            // checks can't see a cast in the base itself).
+            if let cast = try? neutralCast(file) {
+                if abs(cast.a) > 0.012 || abs(cast.b) > 0.012 {
+                    problems.append(String(format: "neutral greys differ from Apple's decode (Δa %+.3f Δb %+.3f)", cast.a, cast.b))
+                }
+            }
             for look in LookID.userFacing {
                 let s = stats[look]!
-                if s.clippedFraction > n.clippedFraction + 0.005 {
+                // Punch's vivid colours sit on the gamut edge by design; allow it a little more.
+                if s.clippedFraction > n.clippedFraction + (look == .punch ? 0.015 : 0.005) {
                     problems.append(String(format: "%@ clips %.2f%% more than neutral", look.rawValue, (s.clippedFraction - n.clippedFraction) * 100))
                 }
                 // Looks may shade exposure a little, never by a lot. Night is allowed more on bright
@@ -253,9 +269,11 @@ func check(_ args: Args) throws {
                 if abs(s.meanLuma - n.meanLuma) > lumaTolerance {
                     problems.append(String(format: "%@ mean luma %.3f vs neutral %.3f", look.rawValue, s.meanLuma, n.meanLuma))
                 }
-                // Whole-frame cast: Cream may warm slightly (b up), nothing may go green or strongly yellow.
+                // Whole-frame cast: Cream is meant to be warm, Night cool; nothing may go green or
+                // strongly yellow.
                 let da = s.meanLab.y - n.meanLab.y, db = s.meanLab.z - n.meanLab.z
-                if db > 0.02 { problems.append(String(format: "%@ too yellow (Δb %+.4f)", look.rawValue, db)) }
+                let yellowCap = look == .cream ? 0.04 : 0.02
+                if db > yellowCap { problems.append(String(format: "%@ too yellow (Δb %+.4f)", look.rawValue, db)) }
                 if da < -0.012 { problems.append(String(format: "%@ green cast (Δa %+.4f)", look.rawValue, da)) }
             }
             if problems.isEmpty {
@@ -299,9 +317,94 @@ do {
     case "contact": try contact(args)
     case "check": try check(args)
     case "probe": probe()
+    case "sample": try sample(args)
     default: print(usage); exit(2)
     }
 } catch {
     print("error: \(error)")
     exit(1)
+}
+
+/// Mean linear-P3 RGB of a small region at each pipeline stage, to trace colour errors.
+///   look-render sample <file.dng> --x 0.15 --y 0.5
+func sample(_ args: Args) throws {
+    guard let path = args.positional.first else { exit(2) }
+    let url = URL(fileURLWithPath: path)
+    let fx = Double(args.options["x"] ?? "0.5") ?? 0.5, fy = Double(args.options["y"] ?? "0.5") ?? 0.5
+    func mean(_ img: CIImage) -> [Float] {
+        let e = img.extent
+        let r = CGRect(x: e.minX + e.width * fx - e.width * 0.02, y: e.minY + e.height * (1 - fy) - e.height * 0.02,
+                       width: e.width * 0.04, height: e.height * 0.04)
+        let avg = img.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: r)])
+        var px = [Float](repeating: 0, count: 4)
+        developer.context.render(avg, toBitmap: &px, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                 format: .RGBAf, colorSpace: Developer.workingSpace)
+        return Array(px.prefix(3))
+    }
+    func show(_ label: String, _ v: [Float]) {
+        let m = max(v[1], 1e-6)
+        print(String(format: "%-28@ R %.4f G %.4f B %.4f   (R/G %.3f  B/G %.3f)", label as NSString, v[0], v[1], v[2], v[0] / m, v[2] / m))
+    }
+    show("apple default", mean(try developer.appleDefault(.rawFile(url), maxDimension: 1200)))
+    let dec = RAWDecoder()
+    var st = RAWDecoder.Settings(); st.scaleFactor = 0.3
+    let (scene, info) = try dec.decode(.rawFile(url), settings: st)
+    show("scene-linear decode", mean(scene))
+    print("decoder", info.decoderVersion ?? "?")
+    let f = try dec.makeFilter(.rawFile(url))
+    print("neutralTemperature", f.neutralTemperature, "tint", f.neutralTint, "baselineExposure", f.baselineExposure)
+    let variants: [(String, (CIRAWFilter) -> Void)] = [
+        ("default", { _ in }),
+        ("boost 0", { $0.boostAmount = 0 }),
+        ("boostShadow 0", { $0.boostShadowAmount = 0 }),
+        ("ltm 0", { $0.localToneMapAmount = 0 }),
+        ("contrast 0", { $0.contrastAmount = 0 }),
+        ("edr 0", { $0.extendedDynamicRangeAmount = 0 }),
+        ("gamut off", { $0.isGamutMappingEnabled = false }),
+        ("highlight rec on", { if #available(macOS 26.0, *) { $0.isHighlightRecoveryEnabled = true } }),
+        ("lens corr on", { $0.isLensCorrectionEnabled = true }),
+        ("nr 0.1", { $0.luminanceNoiseReductionAmount = 0.1 }),
+        ("sharp 0.1", { $0.sharpnessAmount = 0.1 }),
+        ("draft off", { $0.isDraftModeEnabled = false }),
+        ("version newest", { $0.decoderVersion = $0.supportedDecoderVersions.last! }),
+        ("version first", { $0.decoderVersion = $0.supportedDecoderVersions.first! }),
+        ("all ours", { f in f.boostAmount = 0; f.boostShadowAmount = 0; f.localToneMapAmount = 0; f.contrastAmount = 0; f.extendedDynamicRangeAmount = 0; f.isGamutMappingEnabled = false }),
+    ]
+    for (name, apply) in variants {
+        let g = try dec.makeFilter(.rawFile(url)); g.scaleFactor = 0.3
+        apply(g)
+        if let o = g.outputImage { show("variant " + name, mean(o)) }
+    }
+    let (neutral, _) = try developer.develop(.rawFile(url), recipe: EditRecipe(look: .neutral), options: .screen(1200))
+    show("neutral develop", mean(neutral))
+}
+
+/// Mean OKLab (a, b) difference between our neutral develop and Apple's decode, measured only
+/// on pixels Apple renders as near-neutral (greys, whites): a colour cast shows there, while
+/// saturation differences in colourful areas don't count.
+func neutralCast(_ file: URL) throws -> (a: Double, b: Double) {
+    let w = 96
+    let (ours, _) = try developer.develop(.rawFile(file), recipe: recipe(.neutral), options: .screen(w))
+    let apple = try developer.appleDefault(.rawFile(file), maxDimension: w)
+    func pixels(_ img: CIImage) -> ([Float], Int, Int) {
+        let r = img.extent.integral
+        var px = [Float](repeating: 0, count: Int(r.width) * Int(r.height) * 4)
+        developer.context.render(img, toBitmap: &px, rowBytes: Int(r.width) * 16, bounds: r, format: .RGBAf, colorSpace: Developer.workingSpace)
+        return (px, Int(r.width), Int(r.height))
+    }
+    let (po, wo, ho) = pixels(ours), (pa, wa, ha) = pixels(apple)
+    let wm = min(wo, wa), hm = min(ho, ha)
+    var sa = 0.0, sb = 0.0, count = 0.0
+    for y in 0..<hm {
+        for x in 0..<wm {
+            let io = (y * wo + x) * 4, ia = (y * wa + x) * 4
+            let la = ColorMath.oklab(fromP3: RGB(Double(pa[ia]), Double(pa[ia + 1]), Double(pa[ia + 2])))
+            let lo = ColorMath.oklab(fromP3: RGB(Double(po[io]), Double(po[io + 1]), Double(po[io + 2])))
+            let ca = (la.y * la.y + la.z * la.z).squareRoot()
+            guard ca < 0.03, (0.3...0.92).contains(la.x), (0.3...0.92).contains(lo.x) else { continue }
+            sa += lo.y - la.y; sb += lo.z - la.z; count += 1
+        }
+    }
+    guard count > 20 else { return (0, 0) }   // no neutral areas to judge
+    return (sa / count, sb / count)
 }

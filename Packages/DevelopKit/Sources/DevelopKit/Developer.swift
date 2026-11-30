@@ -105,6 +105,7 @@ public final class Developer: Sendable {
 
         // Output sharpening and grain happen in display-encoded space, after resizing.
         image = image.applyingFilter("CILinearToSRGBToneCurve")
+        image = Effects.clarity(image, amount: params.detail.clarity, shortEdge: shortEdge)
         if options.applySharpening {
             image = Effects.sharpen(image, amount: params.detail.sharpen * recipe.sharpen.multiplier, shortEdge: shortEdge)
         }
@@ -117,13 +118,32 @@ public final class Developer: Sendable {
         return image
     }
 
+    /// The RAW developed with Apple's own default processing (boost, local tone mapping,
+    /// contrast, sharpening at their defaults). Benchmark only: what a normal camera app gives.
+    public func appleDefault(_ source: DevelopSource, maxDimension: Int?) throws -> CIImage {
+        let filter = try decoder.makeFilter(source)
+        if let maxDimension {
+            let longest = max(filter.nativeSize.width, filter.nativeSize.height)
+            filter.scaleFactor = Float(min(1, Double(maxDimension) / Double(longest)))
+        }
+        guard let image = filter.outputImage, !image.extent.isEmpty else {
+            throw DevelopError.renderFailed("apple default develop")
+        }
+        return scaleToFit(image, maxDimension: maxDimension)
+    }
+
     // MARK: Preview look
 
     /// Applies a look to a display-referred frame (camera preview, processed capture) through a
     /// small cube baked as `look ∘ displayToScene` (ARCHITECTURE §4.3). Cheap enough per frame.
     public func previewLook(_ frame: CIImage, parameters: LookParameters,
                             displayToScene: DisplayToScene = .neutralInverse, cubeSize: Int = 33) -> CIImage {
-        applyCube(frame, cube: cube(for: parameters, size: cubeSize, displayDomain: displayToScene), shaped: false)
+        let looked = applyCube(frame, cube: cube(for: parameters, size: cubeSize, displayDomain: displayToScene), shaped: false)
+        guard parameters.detail.clarity > 0 else { return looked }
+        // Same local contrast as the develop, so the viewfinder matches the photo.
+        let shortEdge = Double(min(looked.extent.width, looked.extent.height))
+        return Effects.clarity(looked.applyingFilter("CILinearToSRGBToneCurve"), amount: parameters.detail.clarity, shortEdge: shortEdge)
+            .applyingFilter("CISRGBToneCurveToLinear")
     }
 
     // MARK: Cube

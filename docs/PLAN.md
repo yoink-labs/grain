@@ -134,6 +134,7 @@ Xcode Cloud workflow, TestFlight internal group ("Yoink Internal"), test plan fo
 
 ## Status log
 
+- **2026-11-30.** Look rebuild after arul's review ("all look the same, not nice"). Found and fixed a base-pipeline bug: forcing the newest RAW decoder tinted every render green. Added an "iPhone default" benchmark tile to every sheet and a colour-accuracy check against Apple's decode. Base render now has stock-camera brightness and local contrast; Cream/Punch/Night rebuilt to be bold and distinct, with film-style density. Skin protection widened to cover deep and pale skin. Research notes in `docs/LOOK_RESEARCH.md`.
 - **2026-11-29 (later).** arul's decisions: fully free (trial/unlock dropped; M8 is now crash reporting), RAWs kept forever by default, a tappable Night chip in low light, Sentry required. Docs updated; Sentry SDK wired (off without a DSN).
 - **2026-11-29.** M0 done. M1 built: DevelopCore look engine (Cream/Punch/Night/Neutral @1), DevelopKit Core Image pipeline, `look-render` harness (render/contact/check/probe), 16 licensed fixtures, contact sheets in `docs/look-tests/`, 14 look regression tests + 12 pipeline/store tests, all 16 fixture checks pass. Full-res 12 MP develop ≈ 0.8 s on an M-series Mac. iOS app runs in the iPhone Duo simulator with the mock camera: capture → library → gallery works; Duo closed/open/Seated layouts verified (`docs/layout/`). Xcode 27.2 does ship an iPhone Duo simulator with fold/posture control.
 

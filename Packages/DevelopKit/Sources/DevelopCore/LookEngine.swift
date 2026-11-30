@@ -15,8 +15,11 @@ public struct LookEngine: Sendable {
     private let splitPivot: Double
 
     /// Skin hue window in OKLCh (light to deep skin tones cluster around 45–70°).
-    public static let skinHue = 57.0
-    public static let skinWidth = 30.0
+    /// Skin in OKLCh spans hue ≈ 44° (deep, red-brown) to ≈ 85° (pale, yellow): full
+    /// protection across that whole range, fading to zero 20° outside it.
+    public static let skinHue = 64.0
+    public static let skinPlateau = 22.0
+    public static let skinWidth = 42.0
 
     public init(_ parameters: LookParameters) {
         self.parameters = parameters
@@ -70,8 +73,14 @@ public struct LookEngine: Sendable {
 
         // Skin weight from the pre-grade colour, so every grading step can respect it.
         let pre = ColorMath.lch(fromLab: lab)
-        let skin = Self.window(ColorMath.hueDelta(pre.z, Self.skinHue), Self.skinWidth)
-            * ColorMath.smoothstep(0.015, 0.045, pre.y)
+        // Gate on saturation (C/L), not chroma: dark skin, and skin in a darker look, has low
+        // chroma but the same saturation, and must be protected just as much.
+        // Saturation (C/L) gates rather than chroma: dark skin, and skin in a darker look, has
+        // low chroma but the same saturation. Skin sits at C/L ≈ 0.04–0.13; strongly saturated
+        // oranges and reds (signs, flowers, lamps) are not skin and stay gradeable.
+        let sat = pre.y / max(pre.x, 0.02)
+        let skin = Self.plateauWindow(ColorMath.hueDelta(pre.z, Self.skinHue), plateau: Self.skinPlateau, width: Self.skinWidth)
+            * ColorMath.smoothstep(0.02, 0.05, sat) * (1 - ColorMath.smoothstep(0.18, 0.3, sat))
         let protect = 1 - color.skinProtection * skin
 
         // Split tone, weighted by lightness around the pivot; skin only gets a little of it.
@@ -100,11 +109,22 @@ public struct LookEngine: Sendable {
         lch.y = max(0, chroma * max(0, 1 + dSat) * max(0, global))
         lch.z = hue + dHue
         lch.x = lightness + dL + color.skinLightness * skin
+        // Density: darken saturated colours (skin mostly exempt), fading out in deep shadows.
+        if color.density > 0 {
+            lch.x -= color.density * max(0, lch.y - 0.02) * (1 - 0.8 * skin) * ColorMath.smoothstep(0.1, 0.35, lightness)
+        }
 
         return Self.gamutMap(lch)
     }
 
     /// Raised-cosine window: 1 at d = 0, 0 at |d| ≥ width.
+    /// 1 within ±plateau, raised-cosine fall-off to 0 at ±width.
+    @inline(__always) static func plateauWindow(_ d: Double, plateau: Double, width: Double) -> Double {
+        let a = abs(d)
+        if a <= plateau { return 1 }
+        return window(a - plateau, width - plateau)
+    }
+
     @inline(__always) static func window(_ d: Double, _ width: Double) -> Double {
         let a = abs(d)
         return a >= width ? 0 : 0.5 * (1 + cos(.pi * a / width))

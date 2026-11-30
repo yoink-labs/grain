@@ -55,83 +55,93 @@ public enum LookRegistry {
     // reds ≈ 25, oranges/skin ≈ 45–70, yellows ≈ 100, greens ≈ 130–145, cyan ≈ 195, blues ≈ 250–265.
 
     // MARK: - neutral@1
+    // A straight, good-looking render (the "no look" baseline): normal camera brightness
+    // (+0.7 EV rendering exposure, like the stock camera's tone curve), a little colour and
+    // local contrast so it is not a flat linear dump.
 
     static let neutral1 = LookParameters(
-        exposure: 0,
+        exposure: 0.7,
         whiteBalance: .init(mired: 0, tint: 0),
-        tone: .init(mid: 0.46, slope: 0.21, black: 0.0, white: 1.0, toe: 1.6, shoulder: 2.2, huePreservation: 0.4, shoulderStart: 1.0, toeStart: 0.8, shadowSlope: 0.165),
-        color: .init(saturation: 0, skinProtection: 0, skinLightness: 0, split: .none, bands: []),
+        tone: .init(mid: 0.47, slope: 0.22, black: 0.0, white: 1.0, toe: 1.6, shoulder: 2.0, huePreservation: 0.4, shoulderStart: 0.8, toeStart: 0.8, shadowSlope: 0.18),
+        color: .init(saturation: 0.12, skinProtection: 0, skinLightness: 0, split: .none, bands: []),
         texture: .init(grainAmount: 0, grainSize: 0.2, halationAmount: 0, halationThreshold: 3),
-        detail: .init(sharpen: 0.4, noiseReductionBase: 0.05, noiseReductionPerStop: 0.08),
+        detail: .init(sharpen: 0.4, clarity: 0.1, noiseReductionBase: 0.05, noiseReductionPerStop: 0.08),
         meteringBias: 0
     )
 
     // MARK: - cream@1 (default daylight)
-    // Warm cream highlights, yellow-green foliage, gently lifted (not milky) blacks, soft
-    // saturation, long roll-off, protected skin. Warm but never yellow: whites stay neutral.
+    // Sunny and nostalgic: clearly warm cream highlights, soft teal-leaning shadows and greens,
+    // matte lifted blacks, soft contrast, muted but not grey colour, protected skin.
 
     static let cream1 = LookParameters(
-        exposure: 0,
-        whiteBalance: .init(mired: 7, tint: 0.5),
-        tone: .init(mid: 0.465, slope: 0.205, black: 0.022, white: 0.975, toe: 1.7, shoulder: 1.9, huePreservation: 0.45, shoulderStart: 0.8, toeStart: 0.8, shadowSlope: 0.165),
+        exposure: 0.75,
+        whiteBalance: .init(mired: 11, tint: 1.2),
+        tone: .init(mid: 0.49, slope: 0.20, black: 0.035, white: 0.96, toe: 1.4, shoulder: 1.8, huePreservation: 0.35, shoulderStart: 0.7, toeStart: 0.8, shadowSlope: 0.17),
         color: .init(
-            saturation: -0.03,
+            saturation: -0.04,
             skinProtection: 0.85,
-            skinLightness: 0.012,
-            split: .init(shadowHue: 215, shadowAmount: 0.003, highlightHue: 55, highlightAmount: 0.014, balance: -0.25),
+            skinLightness: 0.015,
+            split: .init(shadowHue: 195, shadowAmount: 0.014, highlightHue: 50, highlightAmount: 0.028, balance: 0.15),
             bands: [
-                HueBand(hue: 135, width: 45, saturation: -0.02, hueShift: -12),                    // greens → yellow-green
-                HueBand(hue: 102, width: 28, saturation: -0.06, hueShift: -3),                     // yellows: softer, toward orange
-                HueBand(hue: 255, width: 40, saturation: -0.08),                                   // blues a little quieter
-            ]
+                HueBand(hue: 135, width: 45, saturation: -0.05, hueShift: 10),                     // greens toward teal
+                HueBand(hue: 102, width: 28, saturation: -0.12, hueShift: -6),                     // yellows → warm, less lemon
+                HueBand(hue: 255, width: 40, saturation: 0.10, hueShift: -5),                      // blues hold against the warm tint, toward teal
+                HueBand(hue: 25, width: 30, saturation: -0.05),                                    // reds a touch softer
+            ],
+            density: 0.25
         ),
-        texture: .init(grainAmount: 8, grainPerStop: 5, grainSize: 0.25, halationAmount: 14, halationThreshold: 3.0),
-        detail: .init(sharpen: 0.5, noiseReductionBase: 0.05, noiseReductionPerStop: 0.08),
+        texture: .init(grainAmount: 4, grainPerStop: 3, grainSize: 0.25, halationAmount: 18, halationThreshold: 2.5),
+        detail: .init(sharpen: 0.45, clarity: 0.1, noiseReductionBase: 0.05, noiseReductionPerStop: 0.08),
         meteringBias: 0
     )
 
     // MARK: - punch@1 (rich daylight)
-    // More mid-tone contrast and colour, deep blues and reds, shadows that fall off
-    // gradually instead of crushing; still not phone-HDR.
+    // Vivid and crisp: strong contrast, deep saturated blues and reds, lush greens, clean
+    // blacks, plenty of local contrast. Bolder than the stock camera, never neon.
 
     static let punch1 = LookParameters(
-        exposure: 0,
+        exposure: 0.7,
         whiteBalance: .init(mired: 0, tint: -1.0),
-        tone: .init(mid: 0.465, slope: 0.245, black: 0.02, white: 0.975, toe: 1.6, shoulder: 2.0, huePreservation: 0.55, shoulderStart: 0.7, toeStart: 0.9, shadowSlope: 0.175),
+        tone: .init(mid: 0.48, slope: 0.27, black: 0.01, white: 0.975, toe: 1.6, shoulder: 2.0, huePreservation: 0.25, shoulderStart: 0.6, toeStart: 0.8, shadowSlope: 0.2),
         color: .init(
-            saturation: 0.10,
-            skinProtection: 0.8,
+            saturation: 0.28,
+            skinProtection: 0.75,
             skinLightness: 0,
-            split: .init(shadowHue: 205, shadowAmount: 0.004, highlightHue: 40, highlightAmount: 0.003, balance: 0),
+            split: .init(shadowHue: 215, shadowAmount: 0.006, highlightHue: 40, highlightAmount: 0.004, balance: 0),
             bands: [
-                HueBand(hue: 25, width: 30, saturation: 0.15),                       // reds richer
+                HueBand(hue: 25, width: 30, saturation: 0.18),                       // reds richer
                 HueBand(hue: 55, width: 20, saturation: -0.08),                      // oranges: no sunburn
-                HueBand(hue: 255, width: 40, saturation: 0.12, lightness: -0.03),    // blues deeper
-                HueBand(hue: 140, width: 45, saturation: 0.06, hueShift: 3),         // greens a touch richer
-            ]
+                HueBand(hue: 255, width: 40, saturation: 0.2, lightness: -0.04),     // blues deep
+                HueBand(hue: 140, width: 45, saturation: 0.12, hueShift: 4),         // greens lush
+            ],
+            density: 0.45
         ),
-        texture: .init(grainAmount: 4, grainPerStop: 4, grainSize: 0.15, halationAmount: 0, halationThreshold: 3.5),
-        detail: .init(sharpen: 0.55, noiseReductionBase: 0.04, noiseReductionPerStop: 0.08),
+        texture: .init(grainAmount: 0, grainPerStop: 3, grainSize: 0.15, halationAmount: 0, halationThreshold: 3.5),
+        detail: .init(sharpen: 0.6, clarity: 0.25, noiseReductionBase: 0.04, noiseReductionPerStop: 0.08),
         meteringBias: 0
     )
 
     // MARK: - night@1 (clean low light)
-    // Keeps night as night: deep clean blacks, shadow detail held, lamps roll off and
-    // keep their colour. Grain grows with ISO so noise reads as texture.
+    // Moody and clean: deep blacks, cool blue-teal shadows, warm lamps that roll off and keep
+    // their colour, shadow detail held. Grain grows with ISO so noise reads as texture.
 
     static let night1 = LookParameters(
-        exposure: -0.1,
-        whiteBalance: .init(mired: -6, tint: 0),
-        tone: .init(mid: 0.43, slope: 0.2, black: 0.012, white: 0.95, toe: 1.6, shoulder: 1.4, huePreservation: 0.65, shoulderStart: 0.5, toeStart: 0.9, shadowSlope: 0.16),
+        exposure: 0.35,
+        whiteBalance: .init(mired: -8, tint: 0),
+        tone: .init(mid: 0.44, slope: 0.22, black: 0.008, white: 0.95, toe: 1.6, shoulder: 1.4, huePreservation: 0.6, shoulderStart: 0.5, toeStart: 0.9, shadowSlope: 0.17),
         color: .init(
-            saturation: -0.05,
-            skinProtection: 0.75,
+            saturation: 0.05,
+            skinProtection: 0.95,
             skinLightness: 0,
-            split: .init(shadowHue: 205, shadowAmount: 0.006, highlightHue: 45, highlightAmount: 0.008, balance: 0.3),
-            bands: []
+            split: .init(shadowHue: 210, shadowAmount: 0.03, highlightHue: 42, highlightAmount: 0.018, balance: 0.2),
+            bands: [
+                HueBand(hue: 60, width: 30, saturation: 0.1),                        // lamp ambers rich
+                HueBand(hue: 140, width: 45, saturation: -0.25),                     // no sodium-green murk
+            ],
+            density: 0.3
         ),
-        texture: .init(grainAmount: 10, grainPerStop: 4, grainSize: 0.3, halationAmount: 20, halationThreshold: 2.0),
-        detail: .init(sharpen: 0.45, noiseReductionBase: 0.25, noiseReductionPerStop: 0.12),
+        texture: .init(grainAmount: 4, grainPerStop: 3, grainSize: 0.3, halationAmount: 22, halationThreshold: 1.8),
+        detail: .init(sharpen: 0.45, clarity: 0.12, noiseReductionBase: 0.25, noiseReductionPerStop: 0.12),
         meteringBias: -0.3
     )
 }

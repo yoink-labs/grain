@@ -61,6 +61,18 @@ enum Effects {
         return (f.outputImage ?? image).cropped(to: extent)
     }
 
+    /// Local contrast: an unsharp mask with a radius of ~1.5% of the short edge, on
+    /// display-encoded pixels. Lifts mid-tone separation without changing global tone.
+    static func clarity(_ image: CIImage, amount: Double, shortEdge: Double) -> CIImage {
+        guard amount > 0 else { return image }
+        let extent = image.extent
+        let f = CIFilter.unsharpMask()
+        f.inputImage = image.clampedToExtent()
+        f.radius = Float(max(2, shortEdge * 0.015))
+        f.intensity = Float(amount)
+        return (f.outputImage ?? image).cropped(to: extent)
+    }
+
     // MARK: Grain (display-encoded)
 
     /// Monochrome, zero-mean grain, strongest in mid-tones and fading toward black and white.

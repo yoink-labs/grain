@@ -79,8 +79,10 @@ public struct DisplayToScene: Codable, Hashable, Sendable {
         self.exposure = exposure
     }
 
-    /// Default: inverse of the neutral look's tone curve (exact for frames rendered by our neutral develop).
-    public static let neutralInverse = DisplayToScene(curve: LookRegistry.latest(.neutral).parameters.tone)
+    /// Default: inverse of the neutral look's tone curve and rendering exposure (exact in tone for
+    /// frames rendered by our neutral develop).
+    public static let neutralInverse = DisplayToScene(curve: LookRegistry.latest(.neutral).parameters.tone,
+                                                      exposure: -LookRegistry.latest(.neutral).parameters.exposure)
 
     public func sceneLinear(fromEncoded e: RGB) -> RGB {
         let gain = pow(2, exposure)

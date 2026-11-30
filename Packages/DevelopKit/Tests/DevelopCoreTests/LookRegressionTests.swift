@@ -4,8 +4,11 @@ import simd
 @testable import DevelopCore
 
 /// Numeric guard rails for every look. These run in milliseconds and catch the
-/// classic failure modes: colour casts on neutrals ("too yellow"), skin shifts,
-/// hard-clipped highlights and broken tone curves.
+/// classic failure modes: green/magenta casts, yellow whites, skin shifts, hard-clipped
+/// highlights and broken tone curves. They guard *intent*, not neutrality: looks are
+/// meant to be bold (Cream is warm, Night is cool), so tints are allowed within limits.
+/// Absolute colour accuracy of the base develop is checked against Apple's own decode
+/// in `look-render check` (a bug there once tinted every render green).
 @Suite("Look regression")
 struct LookRegressionTests {
     static let looks = LookRegistry.all
@@ -25,8 +28,10 @@ struct LookRegressionTests {
     @Test("Mid-gray stays neutral", arguments: looks)
     func midGrayNeutral(_ def: LookDefinition) {
         let out = lch(engine(def).apply(RGB(repeating: 0.18)))
-        #expect(out.y < 0.015, "\(def.key) mid-gray chroma \(out.y)")
-        // Any residual cast must be warm (cream), never green or magenta.
+        // The neutral baseline stays neutral; looks may tint gray a little, warm or cool.
+        let limit = def.id == .neutral ? 0.006 : 0.03
+        #expect(out.y < limit, "\(def.key) mid-gray chroma \(out.y)")
+        // Any cast must be warm (cream) or cool (blue/teal), never green or magenta.
         if out.y > 0.004 {
             #expect((30...120).contains(out.z) || (180...260).contains(out.z), "\(def.key) mid-gray hue \(out.z)")
         }
@@ -35,11 +40,13 @@ struct LookRegressionTests {
     @Test("Highlights are cream at most, never yellow", arguments: looks)
     func whitesNotYellow(_ def: LookDefinition) {
         for level in [0.9, 2.0, 6.0] {
+            // Cream's whites are visibly cream; nothing may reach "yellow" (Chromagraph's
+            // most common complaint). OKLab b ≈ 0.035 is about where cream turns yellow.
+            let cap = def.id == .cream ? 0.035 : 0.02
             let out = lch(engine(def).apply(RGB(repeating: level)))
-            #expect(out.y < 0.025, "\(def.key) white \(level) chroma \(out.y)")
-            // OKLab b (yellowness) cap.
+            #expect(out.y < cap + 0.005, "\(def.key) white \(level) chroma \(out.y)")
             let b = lab(engine(def).apply(RGB(repeating: level))).z
-            #expect(b < 0.02, "\(def.key) white \(level) yellowness b=\(b)")
+            #expect(b < cap, "\(def.key) white \(level) yellowness b=\(b)")
         }
     }
 
@@ -55,11 +62,12 @@ struct LookRegressionTests {
             // tone curve doesn't count as a skin colour change.
             // Very pale skin has almost no chroma: judge it by absolute change instead.
             let satA = a.y / max(a.x, 1e-6), satB = b.y / max(b.x, 1e-6)
+            // Skin keeps its hue; saturation may follow the look's character a little.
             if a.y > 0.04 {
                 #expect(shift < 6, "\(def.key) skin \(tone) hue shift \(shift)°")
-                #expect((0.8...1.2).contains(satB / satA), "\(def.key) skin \(tone) saturation ratio \(satB / satA)")
+                #expect((0.75...1.3).contains(satB / satA), "\(def.key) skin \(tone) saturation ratio \(satB / satA)")
             } else {
-                #expect(abs(b.y - a.y) < 0.015, "\(def.key) pale skin \(tone) chroma \(a.y) → \(b.y)")
+                #expect(abs(b.y - a.y) < 0.03, "\(def.key) pale skin \(tone) chroma \(a.y) → \(b.y)")
             }
         }
     }
@@ -89,7 +97,7 @@ struct LookRegressionTests {
         func blackOut(_ id: LookID) -> Double {
             ColorMath.encodeSRGB(LookEngine(LookRegistry.latest(id).parameters).apply(RGB(repeating: 0)).max()) * 255
         }
-        #expect((5...10).contains(blackOut(.cream)), "cream black \(blackOut(.cream))")
+        #expect((9...16).contains(blackOut(.cream)), "cream black \(blackOut(.cream))")
         #expect((3...8).contains(blackOut(.punch)), "punch black \(blackOut(.punch))")
         #expect((2...6).contains(blackOut(.night)), "night black \(blackOut(.night))")
     }

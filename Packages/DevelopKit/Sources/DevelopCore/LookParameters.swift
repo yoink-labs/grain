@@ -104,10 +104,14 @@ public struct ColorGrade: Codable, Hashable, Sendable {
     public var skinLightness: Double
     public var split: SplitTone
     public var bands: [HueBand]
+    /// Film-style "density": saturated colours get darker in proportion to their chroma, like
+    /// dye in film, so rich colour reads deep instead of neon (Yedlin's "two kinds of
+    /// saturation", OpenDRT's brilliance). OKLab L drop per unit chroma; 0 = off, ~0.4 = rich.
+    public var density: Double
 
-    public init(saturation: Double, skinProtection: Double, skinLightness: Double, split: SplitTone, bands: [HueBand]) {
+    public init(saturation: Double, skinProtection: Double, skinLightness: Double, split: SplitTone, bands: [HueBand], density: Double = 0) {
         self.saturation = saturation; self.skinProtection = skinProtection; self.skinLightness = skinLightness
-        self.split = split; self.bands = bands
+        self.split = split; self.bands = bands; self.density = density
     }
 }
 
@@ -153,8 +157,12 @@ public struct Detail: Codable, Hashable, Sendable {
     /// Extra noise reduction added per doubling of ISO above 100.
     public var noiseReductionPerStop: Double
 
-    public init(sharpen: Double, noiseReductionBase: Double, noiseReductionPerStop: Double) {
-        self.sharpen = sharpen; self.noiseReductionBase = noiseReductionBase; self.noiseReductionPerStop = noiseReductionPerStop
+    /// Local contrast ("clarity"): large-radius unsharp mask in display-encoded space,
+    /// the job Apple's local tone mapping does in the stock camera. 0 = off, ~0.3 = clear pop.
+    public var clarity: Double
+
+    public init(sharpen: Double, clarity: Double = 0, noiseReductionBase: Double, noiseReductionPerStop: Double) {
+        self.sharpen = sharpen; self.clarity = clarity; self.noiseReductionBase = noiseReductionBase; self.noiseReductionPerStop = noiseReductionPerStop
     }
 
     /// Luminance NR amount for a capture ISO, clamped to 0…1.

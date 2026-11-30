@@ -240,40 +240,45 @@ All looks share one pipeline (ARCHITECTURE §4): scene-linear RAW → (halation)
 
 ### 7.1 Cream (default, daylight)
 
+Sunny and nostalgic. Clearly a look, not a correction.
+
 | Property | Target |
 |---|---|
-| White balance | ~7 mired warmer than as-shot (≈ +250 K at daylight), a touch magenta, never green |
-| Black point | gently lifted to ~6/255 (soft, never foggy, even in very dark frames) |
-| Mid-tones | soft S, slightly lower contrast than a straight render |
-| Highlights | long, gentle shoulder from ~80% input; peak ~243/255 so clouds roll off |
-| Split tone | highlights cream (HSL hue ~55°), shadows a whisper of blue (HSL ~215°, very small); balance toward highlights; skin is excluded from both; never yellow-green skies |
-| Colour | greens shifted ~12° toward yellow-green (not teal); yellows softened; blues muted ~8%; skin/orange protected with a slight luminance lift; overall saturation about −3 (vibrance-style) |
-| Texture | grain scales with ISO: almost none in daylight (8 at ISO ≤ 100, +5 per stop above); subtle warm halation on speculars only |
-| Sharpening | standard output sharpening |
-| Guard rails | mid-gray stays neutral within ΔC < 0.012 (OKLab); highlight "cream" chroma capped so it never reads as yellow; skin hue shift < 6° |
+| Brightness | stock-camera brightness (+0.75 EV rendering exposure over scene-linear) |
+| White balance | ~11 mired warmer than as-shot, a touch magenta, never green |
+| Black point | matte lift to ~13/255; contrast in the mids (slope 0.20) keeps it from reading as haze |
+| Highlights | long soft shoulder from +0.7 stops, peak ~245/255; clouds and whites turn cream (OKLab b up to 0.035, never yellow) |
+| Split tone | highlights cream (HSL ~50°), shadows soft teal (HSL ~195°); skin excluded from both |
+| Colour | greens nudged toward teal, lemon yellows warmed, blues held so skies stay blue under the warm tint; overall saturation −4; density 0.25 |
+| Texture | local contrast 0.10; grain 4 at ISO ≤ 100, +3 per stop; warm halation on bright highlights |
 
 ### 7.2 Punch (rich daylight)
 
+Vivid and crisp: bolder than the stock camera, never neon.
+
 | Property | Target |
 |---|---|
-| White balance | as-shot, slight cool tint (−5); never warmer than as-shot +100 K |
-| Black point | ~5/255, clean shadows that fall off gradually (soft toe) instead of crushing |
-| Contrast | clearly more mid-tone contrast than Cream (slope 0.245 vs 0.205 display units per stop) |
-| Highlights | shoulder from +0.7 stops so the extra contrast never clips more than neutral, peak ~249/255 |
-| Colour | reds +15 sat; oranges −8 sat (no sunburn); blues +12 sat and a little darker; greens +6; overall sat +10 (still not phone-HDR) |
-| Texture | finest, lightest grain (4 at ISO ≤ 100, +4 per stop); halation off |
+| Brightness | +0.7 EV rendering exposure |
+| White balance | as-shot, slight cool tint |
+| Black point | ~3/255, clean, with a soft toe so dark scenes don't crush |
+| Contrast | strongest of the three (slope 0.27 display units per stop) |
+| Highlights | shoulder from +0.6 stops, peak ~249/255 |
+| Colour | saturation +28, reds +18, blues +20 and darker, greens +12, oranges −8 (no sunburn); density 0.45 so rich colours read deep, not neon |
+| Texture | local contrast 0.25, sharpening 0.6, no grain at base ISO, no halation |
 
 ### 7.3 Night (clean low light)
 
+Moody and clean.
+
 | Property | Target |
 |---|---|
-| White balance | as-shot, slightly cool (−200 K); small green tint only if lamps go magenta |
-| Exposure | keep night as night: mid-gray maps a little lower than daylight looks |
-| Black point | ~3/255: deep, clean blacks; shadow detail held by the toe, no fog |
-| Highlights | strongest shoulder (lamps roll off and keep their colour instead of clipping to white), highlight recovery on |
-| Colour | quiet split (shadows HSL ~205°, highlights ~45°, both very low); saturation −5; no teal-and-orange |
-| Noise | stronger luminance NR from the RAW decoder (scaled by ISO), mild chroma NR |
-| Texture | grain grows with ISO (10 at ISO ≤ 100, +4 per stop, ≈ 30 at ISO 3200) so noise reads as texture; small warm halation on the brightest lights |
+| Brightness | +0.35 EV: keeps night as night |
+| White balance | ~8 mired cooler than as-shot |
+| Black point | ~2/255: deep, clean blacks; shadow detail held by the toe |
+| Highlights | strongest shoulder (from +0.5 stops): lamps roll off and keep their colour |
+| Colour | cool blue-teal shadows (HSL ~210°), warm lamp highlights (~42°), lamp ambers +10, sodium-green murk −25; skin fully protected; density 0.3 |
+| Noise | stronger luminance NR from the RAW decoder, scaled by ISO |
+| Texture | local contrast 0.12; grain 4 at ISO ≤ 100, +3 per stop; warm halation on the brightest lights |
 | Suggestion | when the scene is dark (exposure duration ≥ 1/15 s or ISO ≥ 1600, held for 2 s), the Night chip (§4.1) fades in; it fades out after the scene stays bright for 2 s. One tap switches to Night, another goes back. Never switches automatically. Hidden while Night is already the chosen look unless it was picked from the chip. Can be turned off in Settings › Camera. |
 
 ### 7.4 Neutral (internal)
