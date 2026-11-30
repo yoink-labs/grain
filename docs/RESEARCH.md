@@ -44,6 +44,7 @@ How to build a premium RAW film-look camera for iPhone and iPhone Duo. Sources a
 - Gallery: PhotoKit (`PHPhotoLibrary`, `PHAssetCreationRequest` with `.photo` + `.alternatePhoto` resource to save RAW + rendered together, like Halide) for export; app's own sandboxed library for originals + recipes.
 - Capture extensions: `LockedCameraCapture` extension (Lock Screen / Control Center / Camera Control), Control Center control via `ControlWidget` + `CameraCaptureIntent`, Action Button via App Intents.
 - StoreKit 2: non-consumable unlock + free trial (introductory period isn't available for non-consumables; implement the trial as a time-limited free period tracked locally/with `AppTransaction.originalPurchaseDate`, or a capped number of free photos/exports. Decide in spec).
+  - **Superseded (29 Nov 2026):** Grain is free: no trial, no unlock, no StoreKit.
 
 ## 6. iPhone Duo (iOS 27.1 SDK)
 Confirmed from Apple docs/tech talks:

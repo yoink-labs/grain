@@ -1,0 +1,12 @@
+# Push to main = new TestFlight build (internal + external testers).
+# Setup lives in yoink-labs/.github. Put "[skip testflight]" in a commit
+# message to skip one push. Nothing here is a secret.
+name: TestFlight
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "web/**", "worker/**", "cli/**", ".agents/**", "screenshots/**"]
+  workflow_dispatch:
+jobs:
+  testflight:
+    uses: yoink-labs/.github/.github/workflows/ios-testflight.yml@main

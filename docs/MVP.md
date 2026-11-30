@@ -1,6 +1,6 @@
 # Grain — v1 MVP
 
-A Yoink Labs iPhone camera. Stills only. One-time purchase, short trial, three of our own looks, no backend.
+A Yoink Labs iPhone camera. Stills only. Free (no trial, no purchase), three of our own looks, no backend.
 
 Checked against the US App Store on 29 Nov 2026 (America/New_York). This is not trademark clearance.
 
@@ -32,7 +32,7 @@ Chromagraph (Steve Yedlin / Rian Johnson, $12.99, no trial) is the reference: a 
 
 Where we should beat Chromagraph:
 
-- A 7-day trial, then a one-time unlock cheaper than $12.99.
+- Free: no trial, no unlock (arul, 29 Nov 2026).
 - Stability. Chromagraph has been leaking ratings to crashes and Duo bugs.
 - A viewfinder that is close to the final look (Chromagraph is “shoot first, see it after,” and exposure often misses).
 - Output sharpening and a dedicated Night look, because Chromagraph’s default crushes and muddies low light, and reviewers say unsharpened RAW looks soft.
@@ -120,7 +120,6 @@ All three looks share Tone, Color, and Texture sliders that stay inside the look
 - Lock Screen capture (Locked Camera Capture, iOS 18+), Control Center control, and Action Button / Camera Control App Intent, all opening Grain’s camera, not Apple Camera, on supported devices.
 - iPhone, iPhone Duo, and iPad. Duo and iPad get a real wide layout: viewfinder uses the screen, controls in reach (not a tiny back button in the far corner), no unused letterbox. UI text must stay readable on light and dark scenes.
 - English first. Data Not Collected. No account. No ads. No network requirement to shoot or export.
-- Family Sharing for the unlock.
 
 ### Quality bar
 
@@ -154,7 +153,7 @@ Do not ship as a paid app with no trial. That is Chromagraph’s problem.
 - **AVFoundation** single-frame **Bayer RAW / DNG** via `AVCapturePhotoOutput` (Apple computational photography off: not Deep Fusion / Smart HDR, not ProRAW fusion). Document the known limits: no 48MP Bayer RAW, no Night mode path, some lenses on older phones have no RAW.
 - **Core Image + Metal** develop: demosaic / RAW decode, scene-linear color, look (curve, split tone, sat), grain, halation, NR, output sharpen, then JPEG/HEIF encode. Preview uses a faster/lower-res version of the same pipeline so the finder stays close to the file.
 - **PhotoKit** for library import, auto-export, and optional save of DNG. App-owned RAW store (app container or a clearly managed PhotoKit space) so “keep forever vs 30-day trash” is ours to enforce.
-- **StoreKit 2** non-consumable unlock + custom 7-day trial. No receipts server.
+- No StoreKit: Grain is free (no unlock, no trial). No receipts server.
 - **No backend.** Zero infra cost. Privacy: Data Not Collected.
 - Bundle ID under Yoink, for example `dev.yoinklabs.grain`, not `com.graincamera.*`.
 
@@ -168,11 +167,10 @@ Do not ship as a paid app with no trial. That is Chromagraph’s problem.
 6. **Camera chrome.** Flash, aspect ratios (including a correct 9:16), timer 3/10, burst, grid, level, mute, exposure comp, AE/AF lock, macro, default lens, mirrored front camera.
 7. **Big screens.** Duo and iPad layouts that use the width, reachable controls, readable UI on light photos.
 8. **System hooks.** Lock Screen, Control Center, Action Button / Camera Control.
-9. **Commerce and ship.** StoreKit trial + $8.99 non-consumable, restore, Family Sharing, empty states, crash fixes, TestFlight on a Duo and at least one older RAW phone (for example iPhone 13 / 14). No App Store submission until asked.
+9. **Ship.** Empty states, crash fixes, TestFlight on a Duo and at least one older RAW phone (for example iPhone 13 / 14). No App Store submission until asked.
 
 ## Open questions
 
 - Final subtitle copy: “Three Looks from RAW” vs “A Simple RAW Camera”.
-- Whether $8.99 should move to $7.99 or $9.99 after a TestFlight price check.
 - Whether Night should auto-suggest in low light or stay manual-only in v1.
 - Whether default RAW retention is “keep forever” or “30-day trash” (lean keep-forever, with a storage prompt after a large library).
