@@ -22,7 +22,7 @@ Repo, build and test plumbing so every later milestone is fast to iterate on.
 - Renaming the app = editing `APP_DISPLAY_NAME` in one file.
 - `scripts/fetch-fixtures.sh` re-runs idempotently with checksum verification.
 
-## M1 · Image pipeline + look harness ◐ (top priority; built, awaiting arul's look review)
+## M1 · Image pipeline + look harness ☑ (looks accepted by arul on 30 Nov; will retune on his own RAWs)
 
 - `DevelopCore`: colour math (transfer functions, OKLab/OKLCh, CAT), tone curve, colour grade, gamut mapping, look registry (`cream@1`, `punch@1`, `night@1`, `neutral@1`), recipes + adjustments, cube baking.
 - `DevelopKit`: `RAWDecoder` (CIRAWFilter, RAW 9 when available), develop graph (halation, shaper + cube, resize, output sharpening, grain), encoders (HEIF/JPEG, Display P3, EXIF), stats (histogram, clipping, mean Lab).
@@ -59,7 +59,7 @@ Repo, build and test plumbing so every later milestone is fast to iterate on.
 - On 2+ device families: mean ΔE2000 between the preview frame and the developed RAW (same look, downscaled) ≤ 5, and mean luminance difference ≤ 0.2 EV, on a 20-scene test set.
 - Preview holds 30 fps at nominal thermal state.
 
-## M4 · Camera chrome ☐
+## M4 · Camera chrome ◐ (Adjust sheet, Settings, Trash, level, EV pill, Night chip, toasts done; volume-button capture and low-storage pill pending)
 
 Flash, aspect ratios (correct 9:16), timer 3/10 s, burst 3/5, grid, level, mute shutter (region-aware), EV compensation + tap/long-press AE/AF lock, volume-button / Camera Control shutter, Camera Control look picker + EV slider, macro toggle, default lens, mirrored front camera, Adjust sheet (Tone/Color/Texture + More), Night suggestion.
 
@@ -68,7 +68,7 @@ Flash, aspect ratios (correct 9:16), timer 3/10 s, burst 3/5, grid, level, mute 
 - Captured recipe reflects camera adjustments, aspect and look.
 - VoiceOver walk-through of the camera screen passes (every control labelled).
 
-## M5 · Gallery, editor, export ☐
+## M5 · Gallery, editor, export ◐ (grid, viewer, editor, Photos export, import, onboarding done; free-form crop handles, multi-select and burst stacks pending)
 
 Filmstrip + grid, viewer, editor (look switch, sliders, crop/rotate/flip, compare, undo/redo, look-version update), share, export JPEG/HEIF with size/quality, auto-export to Photos (+ optional DNG alternate resource), import from Photos/Files, Trash, retention policy, storage view.
 
@@ -135,6 +135,7 @@ Xcode Cloud workflow, TestFlight internal group ("Yoink Internal"), test plan fo
 ## Status log
 
 - **2026-11-30.** Look rebuild after arul's review ("all look the same, not nice"). Found and fixed a base-pipeline bug: forcing the newest RAW decoder tinted every render green. Added an "iPhone default" benchmark tile to every sheet and a colour-accuracy check against Apple's decode. Base render now has stock-camera brightness and local contrast; Cream/Punch/Night rebuilt to be bold and distinct, with film-style density. Skin protection widened to cover deep and pale skin. Research notes in `docs/LOOK_RESEARCH.md`.
+- **2026-11-30 (later).** App UI built and checked in the Duo simulator: onboarding, camera chrome (Adjust sheet, Settings, Recently Deleted, level, EV pill, Night chip), gallery with day sections and favourites, filmstrip viewer, non-destructive editor on a fast edit session (looks, sliders, crop presets, straighten, rotate, flip, hold to compare, undo/redo), save to Photos, RAW import from Files and Photos.
 - **2026-11-29 (later).** arul's decisions: fully free (trial/unlock dropped; M8 is now crash reporting), RAWs kept forever by default, a tappable Night chip in low light, Sentry required. Docs updated; Sentry SDK wired (off without a DSN).
 - **2026-11-29.** M0 done. M1 built: DevelopCore look engine (Cream/Punch/Night/Neutral @1), DevelopKit Core Image pipeline, `look-render` harness (render/contact/check/probe), 16 licensed fixtures, contact sheets in `docs/look-tests/`, 14 look regression tests + 12 pipeline/store tests, all 16 fixture checks pass. Full-res 12 MP develop ≈ 0.8 s on an M-series Mac. iOS app runs in the iPhone Duo simulator with the mock camera: capture → library → gallery works; Duo closed/open/Seated layouts verified (`docs/layout/`). Xcode 27.2 does ship an iPhone Duo simulator with fold/posture control.
 
