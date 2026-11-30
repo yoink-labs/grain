@@ -12,7 +12,7 @@ App/                       iOS app target "CameraApp" (SwiftUI)
     Camera/                CameraModel (@MainActor @Observable), camera screen, layouts
     Duo/                   pose detection, arrangement layouts, subject-preview accessory
     Gallery/  Editor/  Settings/  Onboarding/
-    App/CrashReporting.swift  Sentry start-up (off when no DSN)
+    App/CrashReporting.swift  Sentry start-up (Release on device only; off when no DSN)
   Resources/               asset catalog, String Catalog, privacy manifest
 Extensions/                (M7) LockedCapture, Controls (ControlWidget + intents)
 Packages/DevelopKit/       Swift package shared by app, extensions, CLI and tests
@@ -109,14 +109,14 @@ Development never blocks the shutter. Full-size renders run on a `RenderQueue` a
 
 ```
 DNG ─► CIRAWFilter (scene-linear, our settings) ─► [halation, linear] ─► exposure
-    ─► shaper (linear → [0,1] power encoding)  ─► look cube (CIColorCube, 33³ preview / 65³ export)
+    ─► shaper (linear → [0,1] log encoding)  ─► look cube (CIColorCube, 33³ preview / 65³ export)
     ─► crop/orientation ─► resize (Lanczos) ─► output sharpening ─► grain ─► encode (HEIF/JPEG, Display P3)
 ```
 
 - **Working space**: `CIContext` working colour space = extended **linear Display P3**, half-float working format; output Display P3 (sRGB transfer).
 - **Decode** (`RAWDecoder`): `CIRAWFilter` with the newest decoder in `supportedDecoderVersions` (RAW 9 on iOS/macOS 27), falling back to older versions when a decoder yields no image (RAW 9's on-demand models are missing in the Simulator). `boostAmount = 0`, `boostShadowAmount = 0`, `localToneMapAmount = 0` (we own tone), `contrastAmount = 0`, `sharpnessAmount` small (we own sharpening), `luminanceNoiseReductionAmount` per look × ISO curve, `highlightRecoveryEnabled = true` where supported, lens correction on, `baselineExposure` left at the file's value (the camera's metering intent), `scaleFactor` for previews/thumbnails, `isDraftModeEnabled` for instant review.
 - **Halation** (in linear, before the cube): threshold bright pixels (`CIColorMatrix` with negative bias → `CIColorClamp`), blur (`CIGaussianBlur`, radius relative to image size), tint warm red-orange, add (`CIAdditionCompositing`).
-- **Look cube**: the look is a pure function `f(sceneLinearRGB) → displayLinearRGB` implemented in `DevelopCore`. It is baked into a float cube in the shaper's domain. A power shaper `s(x) = (x / xMax)^(1/γ)` (γ = 3, xMax = 16 i.e. +6.5 stops over mid-gray) maps unbounded scene-linear into [0, 1] with good shadow resolution; the cube input is `s(x)`, the cube output is display-linear P3. Implemented with built-in filters only (`CIGammaAdjust`/`CIColorMatrix` for the shaper, `CIColorCube` for the look), so the pipeline runs headless on macOS with no custom kernels to compile.
+- **Look cube**: the look is a pure function `f(sceneLinearRGB) → displayLinearRGB` implemented in `DevelopCore`. It is baked into a float cube in the shaper's domain. A log shaper `s(x) = log2(1 + x/t) / log2(1 + xMax/t)` (t = 0.01, xMax = 16 i.e. +6.5 stops over mid-gray) maps unbounded scene-linear into [0, 1] with ≈ 6 cube cells per stop (65³) from mid-shadow up; the cube input is `s(x)`, the cube output is display-linear P3. (A cube-root shaper gave only ≈ 2 cells per stop around skin and shadow levels, and interpolation leaked grey's grading into skin in shade.) Implemented with built-in filters only (`CIColorMatrix` + `CIGammaAdjust` for an exact cube root, then a 4096-sample `CIColorCurves` from cube root to `s(x)`, `CIColorCube` for the look; a DevelopKit test pins Core Image to the engine on lattice points), so the pipeline runs headless on macOS with no custom kernels to compile.
 - **Resize**: `CILanczosScaleTransform` to export size.
 - **Output sharpening**: `CIUnsharpMask` after resize, radius in output pixels (≈ 0.8 px at 12 MP, scaled for size), strength per look × user setting. Grain is added after sharpening so it isn't sharpened.
 - **Grain**: zero-mean monochrome noise from `CIRandomGenerator` (translated by a per-photo seed, so the pattern is stable per photo), blurred to the grain size (defined relative to the output short edge, so grain looks the same at any export size; amplitude normalised for the blur), modulated by a luminance mask (strongest in mid-tones, falling off in deep shadows and highlights). Amount = look base + per-stop amount × stops above ISO 100 (`Texture.grain(iso:)`), so clean daylight files get almost none. Below the 12 MP reference size (screen previews, thumbnails) the amplitude is reduced to what a downscaled full-size photo would show, so small renders don't exaggerate grain; applied multiplicatively in linear (`img × (1 + a·m·n)`), which reads as even, film-like grain across tones.
@@ -227,8 +227,10 @@ public struct EditRecipe: Codable, Hashable, Sendable {
 
 - The app is free with no trial or purchase (SPEC §12), so there is no StoreKit, entitlement or paywall code.
 - `sentry-cocoa` (SPM, `project.yml`), started first thing in `CameraApp.init` by `CrashReporting.start()`.
-- DSN: build setting `SENTRY_DSN` → Info.plist key `SentryDSN`. The committed `Base.xcconfig` leaves it empty; the real value comes from the gitignored `Config/Local.local.xcconfig` (or the Xcode Cloud environment) and is taken from `daex secrets`, never committed. Empty DSN → SDK not started.
-- Options: errors and crashes only (`tracesSampleRate = 0`, no profiling, no replay, no screenshots or view hierarchy, `sendDefaultPii = false`, no session tracking); app-hang tracking on; `environment` = debug / release.
+- DSN: build setting `SENTRY_DSN` → Info.plist key `SentryDSN`. The committed `Base.xcconfig` leaves it empty. TestFlight CI passes `SENTRY_DSN=…` on the `xcodebuild archive` command line from runner-local credentials; local Release builds can use the gitignored `Config/Local.local.xcconfig` filled from `daex secrets`. Never committed. Empty DSN → SDK not started.
+- Starts only in Release builds on a physical device (`#if DEBUG || targetEnvironment(simulator)` → off), so Simulator and debug sessions never use quota.
+- Options (free-tier safe): errors and crashes only. `tracesSampleRate = 0`, no profiling, replay sample rates 0, app-hang tracking off, no session tracking, no auto performance/network/file/Core Data tracing, no failed-request capture, no MetricKit, no logs, no screenshots or view hierarchy, `sendDefaultPii = false`, `maxBreadcrumbs = 20`. `environment = "testflight"`, `releaseName = bundleID@version+build`.
+- Privacy manifest (`App/Resources/PrivacyInfo.xcprivacy`) declares Crash Data and Other Diagnostic Data, not linked, not tracking, for app functionality.
 - The user switch in Settings › Privacy is read at launch (`UserDefaults` `crashReportsEnabled`, default on).
 - Breadcrumbs only from our own events; no file names, paths or locations.
 - Sentry free plan: one project per app in the `yoink-labs` org (Yoink guide).

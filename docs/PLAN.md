@@ -36,7 +36,7 @@ Repo, build and test plumbing so every later milestone is fast to iterate on.
 - Full-res 12 MP develop < 1.5 s on an M-series Mac (proxy for device; real numbers in M3).
 - **arul reviews the contact sheets** and signs off on the direction of Cream / Punch / Night (iterate here before building more UI).
 
-## M2 · Camera core ◐ (mock path, store, live look preview and compact layout done; AVFoundation source next)
+## M2 · Camera core ◐ (AVFoundation source written and compiling for device: Bayer RAW → ProRAW → HEIF fallback, rotation coordinator, focus/exposure, interruption recovery; needs TestFlight device checks)
 
 - `CameraController` actor (custom executor), `AVCaptureSource`, permissions, interruptions, runtime-error recovery.
 - Bayer RAW capture on 1x / 0.5x / tele; processed fallback for front and non-RAW lenses (with badge).
@@ -95,7 +95,7 @@ Factor `CameraUI` out of the app; Locked Camera Capture extension; Control Cente
 - Builds and installs with all extensions; control appears in Control Center gallery in Simulator.
 - On device: capture from Lock Screen → photo appears in the app library on next unlock; extension stays within memory limits over a 30-shot session.
 
-## M8 · Crash reporting + privacy ◐
+## M8 · Crash reporting + privacy ◐ (Sentry wired, Release-on-device only, free-tier options, privacy manifest; DSN injected by CI)
 
 The app is free (no trial, no purchase), so this milestone is Sentry and the privacy story. SDK wiring landed early so the first TestFlight build reports crashes.
 
@@ -135,7 +135,9 @@ Xcode Cloud workflow, TestFlight internal group ("Yoink Internal"), test plan fo
 ## Status log
 
 - **2026-11-30.** Look rebuild after arul's review ("all look the same, not nice"). Found and fixed a base-pipeline bug: forcing the newest RAW decoder tinted every render green. Added an "iPhone default" benchmark tile to every sheet and a colour-accuracy check against Apple's decode. Base render now has stock-camera brightness and local contrast; Cream/Punch/Night rebuilt to be bold and distinct, with film-style density. Skin protection widened to cover deep and pale skin. Research notes in `docs/LOOK_RESEARCH.md`.
+- **2026-11-30 (Duo RAWs).** Looks retuned on arul's five iPhone Duo wide RAWs (daylight portraits and landscapes; kept out of git in `Fixtures/duo/`). Fixed skin in shade turning grey or purple: the cube shaper is now log-spaced (≈2× the colour resolution around skin and shadow levels), skin is detected before the look's white balance with a wider saturation and hue window, and cool shadow tints skip warm low-chroma colours. Punch opens its shadows; Cream's whites soften from beige to cream on hazy skies; Night's cool shadows are gentler. All 16 public and 5 Duo fixtures pass.
 - **2026-11-30 (later).** App UI built and checked in the Duo simulator: onboarding, camera chrome (Adjust sheet, Settings, Recently Deleted, level, EV pill, Night chip), gallery with day sections and favourites, filmstrip viewer, non-destructive editor on a fast edit session (looks, sliders, crop presets, straighten, rotate, flip, hold to compare, undo/redo), save to Photos, RAW import from Files and Photos.
+- **2026-11-30 (M2 + polish).** Real camera: `AVCaptureSource` (camera actor on a serial executor; physical lenses; Bayer RAW default, ProRAW where a lens has no Bayer, processed HEIF otherwise). Night chip now gated on real metering (scene EV from auto-exposure, show ≤ 6 / hide ≥ 7 after 2 s), and the mock reports each fixture's EXIF exposure so it's testable. UI: the viewfinder fills the whole screen (true frame over a blurred live backdrop where filling would crop too much); on the Duo outer display all controls live in the right rail; editor gets a compact one-slider panel and a side action rail; status bar hidden on every screen so nothing collides with the Duo status island. Sentry tightened (Release on device only, `testflight` environment, 20 breadcrumbs, no hangs) plus a privacy manifest.
 - **2026-11-29 (later).** arul's decisions: fully free (trial/unlock dropped; M8 is now crash reporting), RAWs kept forever by default, a tappable Night chip in low light, Sentry required. Docs updated; Sentry SDK wired (off without a DSN).
 - **2026-11-29.** M0 done. M1 built: DevelopCore look engine (Cream/Punch/Night/Neutral @1), DevelopKit Core Image pipeline, `look-render` harness (render/contact/check/probe), 16 licensed fixtures, contact sheets in `docs/look-tests/`, 14 look regression tests + 12 pipeline/store tests, all 16 fixture checks pass. Full-res 12 MP develop ≈ 0.8 s on an M-series Mac. iOS app runs in the iPhone Duo simulator with the mock camera: capture → library → gallery works; Duo closed/open/Seated layouts verified (`docs/layout/`). Xcode 27.2 does ship an iPhone Duo simulator with fold/posture control.
 

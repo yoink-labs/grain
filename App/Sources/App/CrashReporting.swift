@@ -1,13 +1,20 @@
 import Foundation
 import Sentry
 
-/// Sentry crash and error reporting (SPEC §12, ARCHITECTURE §7).
+/// Sentry crash and error reporting (SPEC §12, ARCHITECTURE §7), kept inside the free tier.
 ///
-/// Errors, crashes and hangs only: no tracing, profiling, replay, screenshots or PII.
-/// Does nothing when the build has no DSN (`SENTRY_DSN` build setting → `SentryDSN`
-/// Info.plist key) or when the user turned crash reports off in Settings.
+/// Runs only in Release builds on a real device (TestFlight), never in Debug or the
+/// Simulator, and only when the build carries a DSN and the user hasn't turned reports off.
+/// Errors and crashes only: no tracing, profiling, replay, hang reports, attachments,
+/// screenshots, view hierarchy or PII.
+///
+/// The DSN comes from the `SENTRY_DSN` build setting (→ `SentryDSN` in Info.plist). It is
+/// never committed: CI passes it on the `xcodebuild archive` command line, and local Release
+/// builds read it from the gitignored `Config/Local.local.xcconfig`.
 enum CrashReporting {
     static let enabledKey = "crashReportsEnabled"
+    /// All Release builds currently ship through TestFlight.
+    static let environment = "testflight"
 
     static var dsn: String? {
         let value = (Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String)?
@@ -20,21 +27,49 @@ enum CrashReporting {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
 
+    /// Release build on a physical device.
+    static var buildAllowsReporting: Bool {
+        #if DEBUG || targetEnvironment(simulator)
+        return false
+        #else
+        return true
+        #endif
+    }
+
+    /// `bundleID@version+build`, matching Sentry's release naming.
+    static var release: String {
+        let info = Bundle.main.infoDictionary
+        let id = Bundle.main.bundleIdentifier ?? "app"
+        return "\(id)@\(info?["CFBundleShortVersionString"] as? String ?? "0")+\(info?["CFBundleVersion"] as? String ?? "0")"
+    }
+
     static func start() {
-        guard userEnabled, let dsn else { return }
+        guard buildAllowsReporting, userEnabled, let dsn else { return }
         SentrySDK.start { options in
             options.dsn = dsn
-            #if DEBUG
-            options.environment = "debug"
-            #else
-            options.environment = "release"
-            #endif
+            options.environment = environment
+            options.releaseName = release
             options.sendDefaultPii = false
+            options.maxBreadcrumbs = 20
+            // Errors and crashes only.
             options.tracesSampleRate = 0
+            options.configureProfiling = nil
+            options.sessionReplay.sessionSampleRate = 0
+            options.sessionReplay.onErrorSampleRate = 0
+            options.enableAppHangTracking = false
             options.enableAutoSessionTracking = false
+            options.enableAutoPerformanceTracing = false
+            options.enableUIViewControllerTracing = false
+            options.enableUserInteractionTracing = false
+            options.enableNetworkTracking = false
+            options.enableFileIOTracing = false
+            options.enableCoreDataTracing = false
+            options.enableNetworkBreadcrumbs = false
+            options.enableCaptureFailedRequests = false
+            options.enableMetricKit = false
+            options.enableLogs = false
             options.attachScreenshot = false
             options.attachViewHierarchy = false
-            options.enableAppHangTracking = true
         }
     }
 
