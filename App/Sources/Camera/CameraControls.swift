@@ -15,13 +15,17 @@ struct Viewfinder: View {
             ZStack {
                 PreviewView(frames: camera.frames, mirrored: camera.currentLens?.position == .front)
                 if camera.showGrid { GridOverlay().allowsHitTesting(false) }
+                if camera.settings.showLevel { LevelOverlay() }
                 if let p = focusPoint {
                     FocusReticle(locked: locked, ev: camera.exposureBias)
                         .position(p)
                         .allowsHitTesting(false)
                 }
                 VStack {
-                    if locked { Pill(text: "AE/AF LOCK").padding(.top, 10) }
+                    HStack(spacing: 8) {
+                        if locked { Pill(text: "AE/AF LOCK") }
+                    }
+                    .padding(.top, 10)
                     Spacer()
                     if let banner = camera.lookBanner {
                         Text(banner)
@@ -40,6 +44,24 @@ struct Viewfinder: View {
                         .font(.system(size: 96, weight: .ultraLight).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.9))
                         .allowsHitTesting(false)
+                }
+                if camera.exposureBias != 0 {
+                    // Tap to reset exposure compensation.
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Button { camera.setExposureBias(0) } label: {
+                                Text(String(format: "%+.1f EV", camera.exposureBias))
+                                    .font(Theme.mono(12))
+                                    .foregroundStyle(Theme.accent)
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .background(.black.opacity(0.45), in: Capsule())
+                            }
+                            .accessibilityLabel("Exposure \(String(format: "%+.1f", camera.exposureBias)). Reset")
+                            .padding(10)
+                        }
+                        Spacer()
+                    }
                 }
                 Color.black.opacity(camera.flashOverlay ? 0.55 : 0)
                     .allowsHitTesting(false)
@@ -141,60 +163,117 @@ struct Pill: View {
 struct TopBar: View {
     let camera: CameraModel
     var body: some View {
-        HStack {
-            TopBarItems(camera: camera, axis: .horizontal)
-        }
-        .padding(.horizontal, 20)
-        .frame(maxWidth: .infinity)
+        TopBarItems(camera: camera, axis: .horizontal)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity)
     }
 }
 
+/// Flash · Night chip · timer · aspect · Adjust · Settings (SPEC §4.1). Horizontal on phones,
+/// vertical in the wide layout's rail.
 struct TopBarItems: View {
     @Bindable var camera: CameraModel
     let axis: Axis
 
     var body: some View {
-        let layout = axis == .horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 8))
+        let horizontal = axis == .horizontal
+        let layout = horizontal ? AnyLayout(HStackLayout(spacing: 2)) : AnyLayout(VStackLayout(spacing: 6))
         layout {
-            if camera.currentLens?.supportsFlash == true {
-                Menu {
-                    Picker("Flash", selection: Binding(get: { camera.flash }, set: { camera.setFlash($0) })) {
-                        Text("Off").tag(FlashMode.off)
-                        Text("Auto").tag(FlashMode.auto)
-                        Text("On").tag(FlashMode.on)
-                    }
-                } label: {
-                    BarIcon(symbol: camera.flash == .off ? "bolt.slash" : (camera.flash == .auto ? "bolt.badge.automatic" : "bolt.fill"),
-                            title: "Flash", active: camera.flash != .off, showsTitle: axis == .vertical)
-                }
-                if axis == .horizontal { Spacer() }
+            if camera.showsNightChip {
+                NightChip(camera: camera)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
+            if camera.currentLens?.supportsFlash == true {
+                Button { camera.setFlash(camera.flash.next) } label: {
+                    BarIcon(symbol: camera.flash.symbol, title: camera.flash.title, active: camera.flash != .off, showsTitle: !horizontal)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(camera.flash.title)
+            }
+            if horizontal { Spacer(minLength: 4) }
             Menu {
                 Picker("Timer", selection: $camera.timer) {
-                    Text("Off").tag(TimerSetting.off)
-                    Text("3 s").tag(TimerSetting.three)
-                    Text("10 s").tag(TimerSetting.ten)
+                    Text("Timer off").tag(TimerSetting.off)
+                    Text("3 seconds").tag(TimerSetting.three)
+                    Text("10 seconds").tag(TimerSetting.ten)
                 }
-                Picker("Burst", selection: $camera.burst) {
-                    Text("Single").tag(BurstSetting.off)
-                    Text("Burst 3").tag(BurstSetting.three)
-                    Text("Burst 5").tag(BurstSetting.five)
+                Section("Burst") {
+                    Picker("Burst", selection: $camera.burst) {
+                        Text("Single photo").tag(BurstSetting.off)
+                        Text("Burst of 3").tag(BurstSetting.three)
+                        Text("Burst of 5").tag(BurstSetting.five)
+                    }
                 }
             } label: {
-                BarIcon(symbol: "timer", title: camera.timer == .off ? (camera.burst == .off ? "Timer" : "×\(camera.burst.rawValue)") : "\(camera.timer.rawValue)s",
-                        active: camera.timer != .off || camera.burst != .off, showsTitle: true)
+                BarIcon(symbol: camera.burst == .off ? "timer" : "square.stack.3d.down.right",
+                        title: timerTitle, active: camera.timer != .off || camera.burst != .off, showsTitle: true)
             }
-            if axis == .horizontal { Spacer() }
             Menu {
                 Picker("Aspect ratio", selection: $camera.aspect) {
                     ForEach(AspectRatio.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
+                Divider()
                 Toggle("Grid", isOn: $camera.showGrid)
+                Toggle("Level", isOn: Binding(get: { camera.settings.showLevel }, set: { camera.settings.showLevel = $0 }))
             } label: {
                 BarIcon(symbol: "aspectratio", title: camera.aspect.rawValue, active: false, showsTitle: true)
             }
+            if horizontal { Spacer(minLength: 4) }
+            Button { camera.showAdjust.toggle() } label: {
+                BarIcon(symbol: "slider.horizontal.3", title: "Adjust", active: camera.showAdjust || camera.isModified, showsTitle: !horizontal)
+                    .overlay(alignment: .topTrailing) {
+                        if camera.isModified { Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(x: -8, y: 8) }
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(camera.isModified ? "Modified" : "")
+            .accessibilityIdentifier("adjust")
+            Button { camera.showSettings = true } label: {
+                BarIcon(symbol: "gearshape", title: "Settings", active: false, showsTitle: !horizontal)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings")
+        }
+        .animation(.smooth(duration: 0.3), value: camera.showsNightChip)
+    }
+
+    private var timerTitle: String {
+        switch (camera.timer, camera.burst) {
+        case (.off, .off): "Timer"
+        case (.off, let b): "×\(b.rawValue)"
+        case (let t, .off): "\(t.rawValue)s"
+        case (let t, let b): "\(t.rawValue)s ×\(b.rawValue)"
         }
     }
+}
+
+/// Moon chip shown in low light, like the stock camera's Night button. Never switches by itself.
+struct NightChip: View {
+    let camera: CameraModel
+    var body: some View {
+        let on = camera.look == .night
+        Button { camera.toggleNight() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: on ? "moon.fill" : "moon")
+                    .font(.system(size: 13, weight: .semibold))
+                Text("Night").font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(on ? .black : Theme.accent)
+            .padding(.horizontal, 10).frame(height: 28)
+            .background(on ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.accent.opacity(0.14)), in: Capsule())
+            .overlay(Capsule().stroke(Theme.accent.opacity(on ? 0 : 0.5), lineWidth: 0.5))
+            .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(on ? "Night look on" : "Low light. Switch to Night look")
+        .accessibilityIdentifier("nightChip")
+    }
+}
+
+extension FlashMode {
+    var next: FlashMode { switch self { case .off: .auto; case .auto: .on; case .on: .off } }
+    var symbol: String { switch self { case .off: "bolt.slash"; case .auto: "bolt.badge.automatic"; case .on: "bolt.fill" } }
+    var title: String { switch self { case .off: "Flash off"; case .auto: "Auto"; case .on: "Flash on" } }
 }
 
 struct BarIcon: View {
@@ -203,13 +282,17 @@ struct BarIcon: View {
     let active: Bool
     let showsTitle: Bool
     var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 19, weight: .regular))
-            if showsTitle { Text(title).font(.system(size: 10, weight: .medium).monospacedDigit()) }
+        VStack(spacing: 2) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .regular))
+                .frame(height: 22)
+            if showsTitle {
+                Text(title).font(.system(size: 10, weight: .medium).monospacedDigit()).lineLimit(1)
+            }
         }
-        .foregroundStyle(active ? Theme.accent : .white.opacity(0.85))
-        .frame(minWidth: 44, minHeight: 44)
+        .foregroundStyle(active ? Theme.accent : .white.opacity(0.88))
+        .frame(minWidth: 46, minHeight: 44)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
     }
 }
@@ -318,12 +401,13 @@ struct FlipButton: View {
 }
 
 struct LastShotButton: View {
+    @Environment(AppModel.self) private var app
     let camera: CameraModel
     @Binding var showGallery: Bool
     var body: some View {
         Button { showGallery = true } label: {
             Group {
-                if let thumb = camera.lastThumbnail {
+                if let thumb = camera.lastThumbnail ?? app.photos.first.flatMap({ app.thumbnails[$0.id] }) {
                     Image(uiImage: thumb).resizable().scaledToFill()
                 } else {
                     Color.white.opacity(0.08)

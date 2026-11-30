@@ -29,10 +29,18 @@ final class PreviewLookBox: Sendable {
 @MainActor @Observable
 final class CameraModel {
     let source: any CaptureSource
+    let settings: AppSettings
     let frames = PreviewFrameStore()
 
     var look: LookID = .cream { didSet { lookChanged() } }
-    var adjustments: [LookID: Adjustments] = [:]
+    /// Camera adjustments, saved per look and copied into each photo's recipe (SPEC §4.4).
+    var adjustments: [LookID: Adjustments] = [:] { didSet { previewParameters.set(currentParameters) } }
+    var sharpen: SharpenLevel = .standard
+    var noiseReduction: NoiseReductionLevel = .auto
+    /// Low light detected for a couple of seconds: show the Night chip (SPEC §4.1, §7.3).
+    private(set) var isDark = false
+    /// The look to return to when the Night chip is tapped off.
+    private(set) var lookBeforeNight: LookID?
     var lenses: [CameraLens] = []
     var lensID: String?
     var flash: FlashMode = .off
@@ -40,8 +48,15 @@ final class CameraModel {
     var burst: BurstSetting = .off
     var aspect: AspectRatio = .fourThree
     var exposureBias: Double = 0
-    var showGrid = false
+    var showGrid: Bool {
+        get { settings.showGrid }
+        set { settings.showGrid = newValue }
+    }
     var subjectPreviewEnabled = true
+
+    /// Sheets owned by the camera screen.
+    var showAdjust = false
+    var showSettings = false
 
     var countdown: Int?
     var isCapturing = false
@@ -59,8 +74,34 @@ final class CameraModel {
     private var bannerTask: Task<Void, Never>?
     private var countdownTask: Task<Void, Never>?
 
-    init(source: any CaptureSource) {
+    init(source: any CaptureSource, settings: AppSettings) {
         self.source = source
+        self.settings = settings
+    }
+
+    /// Binding target for the Adjust sheet: the current look's adjustments.
+    var currentAdjustments: Adjustments {
+        get { adjustments[look] ?? .zero }
+        set { adjustments[look] = newValue }
+    }
+    var isModified: Bool { !(adjustments[look] ?? .zero).isZero || sharpen != .standard || noiseReduction != .auto }
+    var showsNightChip: Bool { settings.nightChip && (isDark || lookBeforeNight != nil) }
+
+    func resetAdjustments() {
+        adjustments[look] = nil
+        sharpen = .standard
+        noiseReduction = .auto
+    }
+
+    /// Night chip: switch to Night, or back to the look you had.
+    func toggleNight() {
+        if look == .night, let previous = lookBeforeNight {
+            lookBeforeNight = nil
+            select(previous)
+        } else if look != .night {
+            lookBeforeNight = look
+            select(.night)
+        }
     }
 
     var currentLens: CameraLens? { lenses.first { $0.id == lensID } }
@@ -71,7 +112,9 @@ final class CameraModel {
     func start() async {
         let caps = await source.capabilities()
         lenses = caps.lenses
-        lensID = lensID ?? caps.lenses.first { $0.position == .back && $0.zoomFactor == 1 }?.id
+        let preferredZoom = settings.defaultLens == .ultraWide ? 0.5 : 1
+        lensID = lensID ?? caps.lenses.first { $0.position == .back && $0.zoomFactor == preferredZoom }?.id
+            ?? caps.lenses.first { $0.position == .back && $0.zoomFactor == 1 }?.id
         do {
             try await source.configure(configuration)
             try await source.start()
@@ -97,11 +140,22 @@ final class CameraModel {
         let stream = source.previewFrames()
         let store = frames
         let params = previewParameters
-        frameTask = Task.detached(priority: .userInitiated) {
+        frameTask = Task.detached(priority: .userInitiated) { [weak self] in
+            var darkSince: TimeInterval?, brightSince: TimeInterval?
+            var reportedDark = false
             for await frame in stream {
                 if Task.isCancelled { break }
                 let looked = Developer.shared.previewLook(frame.image, parameters: params.get())
                 store.set(looked)
+                // Night suggestion with 2 s hysteresis each way (SPEC §7.3).
+                let dark = (frame.exposureDuration ?? 0) >= 1.0 / 15 || (frame.iso ?? 0) >= 1600
+                if dark { brightSince = nil; darkSince = darkSince ?? frame.timestamp } else { darkSince = nil; brightSince = brightSince ?? frame.timestamp }
+                let shouldBeDark = reportedDark ? !(brightSince.map { frame.timestamp - $0 >= 2 } ?? false)
+                                                : (darkSince.map { frame.timestamp - $0 >= 2 } ?? false)
+                if shouldBeDark != reportedDark {
+                    reportedDark = shouldBeDark
+                    await MainActor.run { self?.isDark = shouldBeDark }
+                }
             }
         }
     }
@@ -110,6 +164,7 @@ final class CameraModel {
 
     func select(_ newLook: LookID) {
         guard newLook != look else { return }
+        if newLook != .night { lookBeforeNight = nil }
         look = newLook
     }
 
@@ -185,7 +240,9 @@ final class CameraModel {
         defer { isCapturing = false }
         let burstID = burst == .off ? nil : UUID()
         for _ in 0..<burst.rawValue {
-            let recipe = EditRecipe(look: look, adjustments: adjustments[look] ?? .zero)
+            var recipe = EditRecipe(look: look, adjustments: adjustments[look] ?? .zero)
+            recipe.sharpen = sharpen
+            recipe.noiseReduction = noiseReduction
             flashOverlay = true
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             do {
