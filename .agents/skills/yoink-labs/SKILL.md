@@ -1,26 +1,53 @@
 ---
 name: yoink-labs
-description: What Yoink Labs is and how every Yoink Labs app plugs into the shared stack (Cloudflare Workers/D1/R2/KV/Queues, the shared Clerk app, Resend, Sentry, PostHog, StoreKit 2/RevenueCat). Read before adding a backend, auth, email, analytics, payments, secrets, a deploy, or anything that costs money.
+description: What Yoink Labs is and how every Yoink Labs app plugs into the shared stack (Cloudflare Workers/D1/R2/KV/Queues, the shared Clerk app, Resend, Sentry, PostHog), how each app is priced (free unless its brief says paid), and how iOS builds ship (push to main = TestFlight). Read before adding a backend, auth, email, analytics, payments, pricing, secrets, a deploy, a TestFlight build, or anything that costs money.
 ---
 
 # Yoink Labs
 
 Yoink Labs (GitHub org `yoink-labs`, site https://yoinklabs.dev) is arul
-(GitHub `arul28`) and Harris building a portfolio of small subscription apps,
-mostly iOS utilities. This file is the same in every Yoink Labs repo; keep it
-generic and put app-specific detail in that repo's README.
+(GitHub `arul28`) and Harris building a portfolio of small apps, mostly iOS
+utilities. Most are free (see Pricing). This file is the same in every Yoink Labs repo (synced from
+`yoink-labs/.github`); keep it generic and put app-specific detail in that repo's README.
 
 ## Product rule
 
 - Pick categories where people already pay. Wanderlog is the model.
-- Premium features are **software locks**: things that cost us nothing to
-  serve. Avoid features whose cost grows per user (paid APIs, AI calls on our
+- In paid apps, premium features are **software locks**: things that cost us
+  nothing to serve. Avoid features whose cost grows per user (paid APIs, AI calls on our
   bill, live data feeds) unless the user's own subscription or device pays.
 - Never invent numbers: no made-up ratings, user counts, prices, revenue or
   testimonials, in the app, the site or the docs.
 - Legal pages (privacy, terms) stay drafts until a human approves them.
 - There is no admin role and no staff area. Every account is a normal user.
   The team changes published content by changing code or data and pushing.
+  (App-specific exception: yoink-lab-web has a private Clerk capability for
+  the Ledger running-cost editor. Don't copy it to other apps.)
+
+## Pricing / monetization
+
+**Each app's price is decided in that app's brief or README, not here. Follow
+it and don't ask.** If the brief says free, build it free: no StoreKit, no
+paywall, no trial, no unlock, no "Pro" tier. Don't propose one either. Use
+StoreKit 2 (and RevenueCat) **only** when the app's brief says the app is
+paid, and then build exactly the model the brief describes. A tip jar (StoreKit 2
+consumables that unlock nothing) exists only where the app already has one.
+Don't add one unasked. Never invent a price. If a brief truly says nothing,
+build the app free and write "pricing: not decided" in the PR. Don't stop to ask.
+
+| App | Pricing (from the repo) | Source |
+|---|---|---|
+| Grain | **Free.** No trial, no purchase, no StoreKit, no paywall, no ads | arul, 2026-11-29; `docs/SPEC.md` §12 |
+| Split | Free with nothing locked. Optional StoreKit 2 tips (`dev.yoinklabs.split.tip.*`) unlock nothing | `README.md` "Tip the devs" |
+| Wanderer | Free. No paywall, Pro tier or subscription. Optional StoreKit 2 tip jar that unlocks nothing | `README.md` |
+| Flashback | Free, no paywall, no Pro tier. Optional StoreKit 2 tips (`dev.yoinklabs.flashback.tip.*`) unlock nothing | `README.md`, `docs/SPEC.md` |
+| Clicker | README says: StoreKit 2 subscription, premium features as software locks. Price: see the repo brief | `README.md` |
+| Sweep | README says: StoreKit 2 subscription, premium features as software locks. Price: see the repo brief | `README.md` |
+| Receipts | See the repo brief | none found |
+| yoink-lab-web | Website, not an app. Tips are described in `docs/tips.md` | `docs/tips.md` |
+
+When an app's pricing changes, update its brief and this table in the same PR
+(edit the canonical copy in `yoink-labs/.github`).
 
 ## Cost rule
 
@@ -43,8 +70,8 @@ CPU-per-request limit is exceeded (see yoink-lab-web `docs/MIGRATION.md`).
 | Transactional email | Resend, domain `yoinklabs.dev` verified | |
 | Errors | Sentry org `yoink-labs` (free Developer plan) | one project per app, errors only |
 | Product analytics | PostHog org "Yoink Labs" (free) | one project per app; no autocapture/replay, no cookies |
-| In-app purchases | StoreKit 2, RevenueCat | not wired in any repo yet |
-| Code, CI | GitHub org `yoink-labs`, Xcode Cloud for iOS builds | |
+| In-app purchases | StoreKit 2 (RevenueCat only if a paid app's brief asks for it) | **only for apps whose brief says paid**, plus existing tip jars. See Pricing |
+| Code, CI | GitHub org `yoink-labs` (Free plan); GitHub Actions. iOS TestFlight builds run on the Mac Studio self-hosted runner | see TestFlight below |
 
 Never change the shared Clerk instance's SSO providers, Apple/Google sign-in
 or native-app settings without arul. Never mix Clerk development and
@@ -76,7 +103,9 @@ covers it.
 7. **iOS apps**: SwiftUI, XcodeGen (`project.yml` is the source of truth;
    don't hand-edit the generated `.xcodeproj`), Apple team `64PUT29XZ8`.
    Only publishable values (API URL, Clerk publishable key) go in committed
-   `.xcconfig`; local overrides in gitignored `*.local.xcconfig`.
+   `.xcconfig`; local overrides in gitignored `*.local.xcconfig`. New apps
+   start from `yoink-labs/ios-app-template` via `new-yoink-app.sh`; TestFlight
+   is then automatic (see below).
 
 ## Secrets
 
@@ -125,19 +154,93 @@ Per-app secret names (different value per app, never copied between apps):
 - D1 schema changes are numbered SQL files in the app's `migrations/`,
   applied with `wrangler d1 migrations apply <db> --remote` before the deploy
   that needs them.
-- iOS builds go through Xcode Cloud / TestFlight.
+- iOS: push to `main` makes a TestFlight build automatically (next section).
+  Xcode Cloud is not used; leave it off so builds don't double up.
+
+## TestFlight (iOS builds)
+
+**Push to `main` = a new TestFlight build.** No buttons, no Xcode Cloud, no
+manual build-number bumps.
+
+How it works:
+
+- Every iOS repo has `.github/workflows/testflight.yml`, a 10-line caller of
+  the shared workflow in `yoink-labs/.github`. The job runs on arul's Mac
+  Studio (self-hosted GitHub Actions runner, label `yoink-ios`), so it costs
+  nothing.
+- The pipeline finds the project, scheme, bundle id, team and version by
+  itself (it runs `xcodegen generate` when `project.yml` exists), then looks up
+  the App Store Connect app by bundle id.
+- **Build number:** CI sets it to one above the highest build already in App
+  Store Connect for that app (or above the committed `CURRENT_PROJECT_VERSION`,
+  whichever is higher). It is stamped at archive time and **not committed**, so
+  never bump `CURRENT_PROJECT_VERSION` by hand and never expect CI to push a
+  commit.
+- **Version:** `MARKETING_VERSION` in `project.yml` is never changed by CI.
+  Change it by hand only when you want a new version. A new version means a
+  full TestFlight beta review for external testers (often about a day). Builds
+  of a version Apple has already approved usually don't need a full review,
+  but Apple doesn't promise that.
+- After upload and processing, the build goes to **Yoink Internal** (internal,
+  every build, available right away) and **Public Beta** (external). For the
+  external group, the pipeline submits the build for **TestFlight beta review**,
+  which is not App Store review. Missing groups are created automatically.
+  "What to Test" is filled from the commit message.
+- The pipeline never submits anything for App Store (production) review.
+  Don't add that.
+- The external step only warns and doesn't fail the job when Apple refuses
+  it. Common reasons: another build of the same version is still waiting for
+  beta review (only one can be in review at a time), the limit of 6 beta-review
+  submissions per 24 hours was hit, or the app's Beta App Review contact info
+  is missing. Internal testers still get the build.
+
+Controls:
+
+- `[skip testflight]` in the commit message skips that push. Changes that
+  only touch docs, `web/`, `worker/`, `cli/`, `.agents/` or `*.md` don't build.
+- **Actions → TestFlight → Run workflow** builds on demand.
+- Optional inputs in the caller (`with:`): `scheme`, `external: false`,
+  `internal_group`, `external_group`. Leave them unset unless you have to.
+
+Credentials (never in git, chat or GitHub secrets):
+
+- The App Store Connect API key (Undrift LLC team `64PUT29XZ8`, Admin role)
+  lives only on the Mac Studio at
+  `~/.appstoreconnect/private_keys/AuthKey_<KEYID>.p8`. Its key id and issuer
+  id are in `~/.yoink-ci/asc.env` (mode 600). Check it with `ls`, never `cat`.
+  The yoink-labs org is on GitHub Free, where org secrets don't reach private
+  repos, so the design uses no GitHub secrets.
+- Signing is Xcode automatic signing with that key
+  (`-allowProvisioningUpdates`). No certificates or profiles are committed.
+- The key is `QUC787P3AH` ("Yoink ADE Admin", Admin) with issuer
+  `50bc5a89-eed6-447b-9d44-7f35e6c8fea7`. The backup Admin key is
+  `2WQU7C7456` ("Wanderer CI Admin"). Always pass the key id, issuer id and
+  key path explicitly. The `asc` CLI's default profile `ade` is arul's
+  personal-team key (WRRA7YU7RA), which can't see any Yoink app. Using it by
+  accident makes it look as if the Yoink key doesn't work.
+
+New app checklist:
+
+1. Create the repo with `yoink-labs/.github` `scripts/new-yoink-app.sh <Name>
+   [bundle.id]`. It starts from `yoink-labs/ios-app-template`, which already has
+   the caller, this skill, XcodeGen config and
+   `ITSAppUsesNonExemptEncryption = NO`.
+2. The one step Apple has no API for: create the app record in App Store
+   Connect (Apps → + → New App) with that bundle id. Then run
+   `new-yoink-app.sh --review-info-only <bundle.id> <Name>`.
+3. Push to `main`.
+
+If a build fails, check the job log in GitHub Actions first. Then check the
+App Store Connect email to operations@undrift.dev for ITMS errors.
 
 ## Who owns what
 
-Each repo has one agent that owns day-to-day work. Coordinate through it
-rather than editing another app's repo.
-
-| Repo | Owner agent |
-| --- | --- |
-| `yoink-labs/yoink-lab-web` (yoinklabs.dev) | Michael Scott |
-| `yoink-labs/Wanderer` (trip planner, `api.yoinklabs.dev`) | Wanderer Worker |
-| `yoink-labs/receipts` (group-chat party game) | Receipts |
-| `yoink-labs/clicker` (Clicker, universal TV remote iOS app) | Clicker |
-| `yoink-labs/sweep` (Sweep, phone storage cleaner iOS app) | Sweep |
+Michael Scott (arul's Yoink Labs bot) handles every Yoink Labs repo. The
+one-bot-per-app agents (Wanderer Worker, Receipts, Clicker, Sweep) were
+retired on 2026-11-29. Repos: `yoink-lab-web` (yoinklabs.dev), `Wanderer`,
+`split`, `flashback`, `grain`, `receipts`, `clicker`, `sweep`.
 
 Humans: arul (owner, all accounts) and Harris (partner).
+
+<!-- Canonical copy: yoink-labs/.github skills/yoink-labs/SKILL.md. Don't edit
+per repo; yoink-labs/.github scripts/retrofit.sh syncs every repo. -->
