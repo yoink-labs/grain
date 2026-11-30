@@ -32,6 +32,8 @@
 	<string>$(APP_DISPLAY_NAME) adds the location to photos when you turn on Save Location.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>$(APP_DISPLAY_NAME) saves your finished photos to your library.</string>
+	<key>SentryDSN</key>
+	<string>$(SENTRY_DSN)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

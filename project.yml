@@ -20,6 +20,9 @@ settings:
 packages:
   DevelopKit:
     path: Packages/DevelopKit
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    from: 9.36.0
 
 targets:
   CameraApp:
@@ -35,6 +38,8 @@ targets:
         product: DevelopKit
       - package: DevelopKit
         product: CaptureKit
+      - package: Sentry
+        product: Sentry
     settings:
       base:
         PRODUCT_NAME: CameraApp
@@ -49,6 +54,7 @@ targets:
         CFBundleDisplayName: $(APP_DISPLAY_NAME)
         CFBundleName: $(APP_DISPLAY_NAME)
         AppDisplayName: $(APP_DISPLAY_NAME)
+        SentryDSN: $(SENTRY_DSN)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true

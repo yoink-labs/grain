@@ -95,15 +95,19 @@ Factor `CameraUI` out of the app; Locked Camera Capture extension; Control Cente
 - Builds and installs with all extensions; control appears in Control Center gallery in Simulator.
 - On device: capture from Lock Screen → photo appears in the app library on next unlock; extension stays within memory limits over a 30-shot session.
 
-## M8 · Trial + unlock ☐
+## M8 · Crash reporting + privacy ◐
 
-`EntitlementStore`, `TrialPolicy`, paywall, Settings row, restore, Family Sharing, StoreKit configuration file.
+The app is free (no trial, no purchase), so this milestone is Sentry and the privacy story. SDK wiring landed early so the first TestFlight build reports crashes.
+
+- ☑ `sentry-cocoa` via SPM; `CrashReporting.start()` reads the `SentryDSN` Info.plist key from the `SENTRY_DSN` build setting and does nothing when it is empty.
+- ☐ Sentry project for this app in the `yoink-labs` org; `SENTRY_DSN` stored in `daex secrets`; injected via `Config/Local.local.xcconfig` / Xcode Cloud env.
+- ☐ Settings › Privacy "Send crash reports" switch; our own breadcrumbs (look change, capture, develop failure, pose change).
+- ☐ dSYM upload from Xcode Cloud (Sentry auth token as an Xcode Cloud secret).
+- ☐ Privacy manifest + App Store privacy label (Crash Data, Other Diagnostic Data; not linked, no tracking).
 
 **Accept when**
-- Trial policy unit tests (fresh install, reinstall with Keychain stamp, clock moved back, AppTransaction earlier than Keychain).
-- StoreKit testing in Xcode: purchase, restore, refund/revocation, Ask to Buy.
-- Locked state rules match SPEC §12 (capture/edit locked, existing photos viewable/shareable).
-- Product created in App Store Connect by arul (needs: price confirmation).
+- A forced test crash on a TestFlight build shows up in Sentry, symbolicated, with no PII.
+- A build without a DSN makes no network requests (checked with the network inspector).
 
 ## M9 · Night burst-merge (optional) ☐
 
@@ -130,6 +134,7 @@ Xcode Cloud workflow, TestFlight internal group ("Yoink Internal"), test plan fo
 
 ## Status log
 
+- **2026-11-29 (later).** arul's decisions: fully free (trial/unlock dropped; M8 is now crash reporting), RAWs kept forever by default, a tappable Night chip in low light, Sentry required. Docs updated; Sentry SDK wired (off without a DSN).
 - **2026-11-29.** M0 done. M1 built: DevelopCore look engine (Cream/Punch/Night/Neutral @1), DevelopKit Core Image pipeline, `look-render` harness (render/contact/check/probe), 16 licensed fixtures, contact sheets in `docs/look-tests/`, 14 look regression tests + 12 pipeline/store tests, all 16 fixture checks pass. Full-res 12 MP develop ≈ 0.8 s on an M-series Mac. iOS app runs in the iPhone Duo simulator with the mock camera: capture → library → gallery works; Duo closed/open/Seated layouts verified (`docs/layout/`). Xcode 27.2 does ship an iPhone Duo simulator with fold/posture control.
 
 ---
@@ -137,6 +142,7 @@ Xcode Cloud workflow, TestFlight internal group ("Yoink Internal"), test plan fo
 ## What we need from arul (running list)
 
 1. Review M1 look contact sheets (`docs/look-tests/`) and give direction.
-2. Answers to SPEC §18 open questions (export after trial, price, default retention, Night hint, subtitle, crash reporting).
+2. ~~SPEC §18 open questions~~ answered 29 Nov (free, keep forever, Night chip, Sentry). Still open: App Store subtitle.
 3. Later: a few of his own iPhone/Duo DNGs (daylight people, foliage, night street, lamp-lit room): the best fixtures, no licensing questions.
-4. Later: App Store Connect app record + non-consumable product (bundle id `dev.yoinklabs.filmcam`), TestFlight group, Xcode Cloud connection.
+4. Later: App Store Connect app record (bundle id `dev.yoinklabs.filmcam`, free, no in-app purchases), TestFlight group, Xcode Cloud connection.
+5. Later: a Sentry project for the app (or OK for me to create it on the free plan) and its DSN in `daex secrets` as `SENTRY_DSN`.

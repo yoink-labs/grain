@@ -124,6 +124,7 @@ final class CameraModel {
         previewParameters.set(params)
         UISelectionFeedbackGenerator().selectionChanged()
         lookBanner = look.displayName
+        CrashReporting.breadcrumb("look", look.rawValue)
         bannerTask?.cancel()
         bannerTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(700))
@@ -194,6 +195,7 @@ final class CameraModel {
             } catch {
                 flashOverlay = false
                 message = "Capture failed"
+                CrashReporting.breadcrumb("capture", "failed: \(type(of: error))")
                 return
             }
         }

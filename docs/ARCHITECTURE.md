@@ -11,8 +11,9 @@ App/                       iOS app target "CameraApp" (SwiftUI)
     AppBrand.swift         the only place code reads the user-facing name
     Camera/                CameraModel (@MainActor @Observable), camera screen, layouts
     Duo/                   pose detection, arrangement layouts, subject-preview accessory
-    Gallery/  Editor/  Settings/  Purchase/  Onboarding/
-  Resources/               asset catalog, String Catalog, StoreKit config (local testing)
+    Gallery/  Editor/  Settings/  Onboarding/
+    App/CrashReporting.swift  Sentry start-up (off when no DSN)
+  Resources/               asset catalog, String Catalog, privacy manifest
 Extensions/                (M7) LockedCapture, Controls (ControlWidget + intents)
 Packages/DevelopKit/       Swift package shared by app, extensions, CLI and tests
   Sources/DevelopCore/     pure Swift colour science, looks, recipes, cube baking (no Core Image)
@@ -218,14 +219,15 @@ public struct EditRecipe: Codable, Hashable, Sendable {
 - `LookRegistry` holds every published version. Changing a look = adding a new version; the regression test pins old versions' parameter hashes, so they can't be edited by accident.
 - Schema migrations are explicit (`schemaVersion`), tested with stored sample recipes.
 
-## 7. StoreKit 2 (App `Purchase/`)
+## 7. Crash reporting (Sentry) — the app is free, so there is no StoreKit
 
-- `EntitlementStore` (`@MainActor @Observable`): `isUnlocked`, `trialState (.active(daysLeft) | .expired)`, `product`.
-- Unlock: `Product.products(for: ["<bundle id>.unlock"])`, `product.purchase()`, verify `VerificationResult`, `transaction.finish()`.
-- Entitlement: `Transaction.currentEntitlements` at launch + `Transaction.updates` listener started at app init.
-- Trial: start = min(Keychain timestamp written on first launch, `AppTransaction.shared` → `originalPurchaseDate`). 7 days. Pure function `TrialPolicy.state(now:start:)` unit-tested.
-- Local testing with a `.storekit` configuration file (non-consumable, Family Sharable).
-- No receipts server, no RevenueCat (not needed for one non-consumable).
+- The app is free with no trial or purchase (SPEC §12), so there is no StoreKit, entitlement or paywall code.
+- `sentry-cocoa` (SPM, `project.yml`), started first thing in `CameraApp.init` by `CrashReporting.start()`.
+- DSN: build setting `SENTRY_DSN` → Info.plist key `SentryDSN`. The committed `Base.xcconfig` leaves it empty; the real value comes from the gitignored `Config/Local.local.xcconfig` (or the Xcode Cloud environment) and is taken from `daex secrets`, never committed. Empty DSN → SDK not started.
+- Options: errors and crashes only (`tracesSampleRate = 0`, no profiling, no replay, no screenshots or view hierarchy, `sendDefaultPii = false`, no session tracking); app-hang tracking on; `environment` = debug / release.
+- The user switch in Settings › Privacy is read at launch (`UserDefaults` `crashReportsEnabled`, default on).
+- Breadcrumbs only from our own events; no file names, paths or locations.
+- Sentry free plan: one project per app in the `yoink-labs` org (Yoink guide).
 
 ## 8. Duo and adaptive layout (App `Duo/`, `Camera/`)
 
@@ -246,8 +248,8 @@ public struct EditRecipe: Codable, Hashable, Sendable {
 
 - Swift 6 language mode, strict concurrency, no force unwraps in capture/develop paths.
 - One full-res render at a time; caches dropped on memory warning.
-- No third-party SDKs in v1. No network calls. Privacy manifest declares required-reason APIs (file timestamps, UserDefaults, disk space).
-- Crash data: Apple's opt-in reports (Xcode Organizer). No Sentry in v1 to keep "Data Not Collected" (open question in SPEC §18).
+- One third-party SDK: Sentry (§7). Its traffic is the only network traffic. Privacy manifest declares required-reason APIs (file timestamps, UserDefaults, disk space); Sentry ships its own manifest.
+- Crash data: Sentry, plus Apple's opt-in reports (Xcode Organizer).
 
 ## 11. Build and test
 

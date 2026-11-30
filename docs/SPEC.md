@@ -16,7 +16,7 @@ Verified against the iOS 27.2 SDK (Xcode 27.2, 29 Nov 2026): `ArrangementView` +
 4. **Premium and quiet.** Black chrome, thin type, one warm accent colour, no gradients or stickers. It should feel like a good camera, not a filter app.
 5. **Never letterbox.** Every layout is built for its container: compact phone, Duo outer display, Duo inner display (flat or folded), iPad.
 6. **Never lose a photo.** Capture writes the RAW to disk first and develops later. A crash or kill after the shutter never loses the shot.
-7. **No account, no network, no tracking.** Privacy label: Data Not Collected.
+7. **Free, no account, no tracking.** The whole app is free: no trial, no paywall, no purchase, no ads. The only network traffic is Sentry crash and error reports (§12).
 
 ## 2. Platforms and devices
 
@@ -44,7 +44,6 @@ Gallery
 ├── Share / Export / Delete
 ├── Import (Photos / Files)
 └── Trash
-Paywall (from trial banner, locked actions, Settings)
 Onboarding (first launch: camera + optional Photos permission, 2 screens)
 ```
 
@@ -75,6 +74,7 @@ No tab bar. The camera is the app; the gallery is a full-screen cover from the c
 - **Shutter**: 72 pt ring. Press = capture. Press-and-hold does nothing in v1 (no video, no accidental burst). While a timer runs, the ring becomes a countdown; tap again to cancel.
 - **Last-shot thumbnail**: shows the developed thumbnail (quick develop) within 300 ms of capture, with a subtle "developing" shimmer until the full render is cached.
 - **Lens control**: pills for `.5`, `1×` and the tele factor (e.g. `4×`) for each physical camera present. A lens that cannot capture RAW shows a small "no RAW" glyph; tapping it explains once: "This camera doesn't record RAW on this iPhone. Grain will develop its processed photo instead, with less latitude." It stays usable (processed fallback, §6.4). Front camera via the flip button.
+- **Night chip**: in low light a small moon chip appears at the leading end of the top bar (like the iOS Camera's Night mode button). Tap it to switch to Night; it turns cream while Night is on, and tapping it again goes back to the previous look. It never switches by itself (§7.3).
 - **Top bar**: flash (Off / Auto / On; hidden where flash + RAW is unsupported), timer (Off / 3 s / 10 s), aspect (4:3 / 3:2 / 1:1 / 16:9), **Adjust** (sliders icon, glows when the look is modified), Settings (gear). Burst lives under the timer menu (Off / 3 / 5) to keep the bar short.
 - **Exposure and focus**:
   - Tap: focus + expose at that point, show reticle; reticle fades after 2 s.
@@ -274,7 +274,7 @@ All looks share one pipeline (ARCHITECTURE §4): scene-linear RAW → (halation)
 | Colour | quiet split (shadows HSL ~205°, highlights ~45°, both very low); saturation −5; no teal-and-orange |
 | Noise | stronger luminance NR from the RAW decoder (scaled by ISO), mild chroma NR |
 | Texture | a bit more grain (~30) to mask digital noise; small warm halation on the brightest lights |
-| Suggestion | when the scene is dark (exposure duration ≥ 1/15 s or ISO ≥ 1600 for 2 s), the look strip shows a soft "Night?" hint once per session. Never switches automatically. |
+| Suggestion | when the scene is dark (exposure duration ≥ 1/15 s or ISO ≥ 1600, held for 2 s), the Night chip (§4.1) fades in; it fades out after the scene stays bright for 2 s. One tap switches to Night, another goes back. Never switches automatically. Hidden while Night is already the chosen look unless it was picked from the chip. Can be turned off in Settings › Camera. |
 
 ### 7.4 Neutral (internal)
 
@@ -318,7 +318,7 @@ Top bar: back, info (EXIF, look + version, file sizes), favourite (heart, filter
 
 - **Trash**: deleted photos stay 30 days, then are purged. Restore or delete permanently, one by one or all.
 - **Retention setting** (Settings › Library):
-  - **Keep RAW originals forever** (default).
+  - **Keep RAW originals forever** (default; nothing is ever removed unless the user deletes it).
   - **Move originals to Trash after 30 days**: photos older than 30 days go to Trash automatically, unless favourited. Requires auto-export to be on, or shows a warning ("Photos you haven't exported will be lost after 60 days").
 - **Storage**: Settings shows the library size, Trash size and free space. At first capture after the library passes 5 GB, a one-time card explains the retention options.
 - A purge never runs while the app is in a capture flow; it runs at launch and on backgrounding.
@@ -353,11 +353,11 @@ Output sharpening is applied after resizing, tuned for the output size, on every
 
 Grouped list, opened from the camera's gear (sheet on compact, popover/side panel on wide).
 
-- **Camera**: default lens (0.5x / 1x / last used), mirror front camera, mute shutter (where allowed), grid, level, volume buttons capture, save location, preserve exposure, Night suggestion.
+- **Camera**: default lens (0.5x / 1x / last used), mirror front camera, mute shutter (where allowed), grid, level, volume buttons capture, save location, preserve exposure, Night chip (on by default).
 - **Export**: §9.1.
-- **Library**: retention, trash, storage use, back up RAW originals.
-- **Unlock**: trial status ("5 days left"), Unlock button with price, Restore Purchases.
-- **About**: version, what's new, privacy ("Data Not Collected"), acknowledgements, contact/support link, rate the app.
+- **Library**: retention (Keep forever / Trash after 30 days), trash, storage use, back up RAW originals.
+- **Privacy**: "Send crash reports" (on by default; turning it off stops Sentry for the next launch).
+- **About**: version, what's new, privacy summary, acknowledgements (Sentry SDK licence), contact/support link, rate the app.
 
 ## 11. Capture extensions
 
@@ -370,14 +370,14 @@ Grouped list, opened from the camera's gear (sheet on compact, popover/side pane
 
 The extension shares the camera and develop code with the app (shared package) and keeps memory low: the quick preview uses the screen-size develop; full develops happen in the app.
 
-## 12. Trial and unlock
+## 12. Price, crash reporting and privacy
 
-- **7-day free trial**, all features, from first launch. No sign-up.
-- Then a one-time **non-consumable "Unlock"** (target $8.99, Family Sharing on), via StoreKit 2. No subscription.
-- Trial start = the earliest of: a Keychain timestamp written at first launch (survives reinstall), and `AppTransaction.originalPurchaseDate` (Apple-signed, survives reinstall on any device with the same Apple Account).
-- **After the trial without the unlock**: the camera opens and the live look still works (so people see what they'd get). Capturing a new photo, and editing, show the paywall. Viewing, sharing, exporting and deleting existing photos stay free: we never hold someone's photos hostage. (Decision for arul: MVP.md also locked export; we recommend this softer rule.)
-- **Paywall**: one screen, calm. A photo developed in each look, three short lines (RAW, three looks, works on iPhone Duo), price from `Product.displayPrice`, Unlock, Restore Purchases, "Not now". Never pops up during the trial except from the Settings row and a single gentle banner on the last trial day.
-- Restore Purchases = `AppStore.sync()`. Unlock state from `Transaction.currentEntitlements`, refreshed on `Transaction.updates`. Works offline once verified.
+- **Free.** No trial, no paywall, no in-app purchase, no subscription, no ads, no account. Every feature works for everyone, forever. No StoreKit code ships in v1.
+- **Crash and error reporting: Sentry** (Yoink Labs org, one project for this app, free plan). Errors and crashes only: no performance tracing, no profiling, no session replay, no screenshots or view hierarchy, no default PII (`sendDefaultPii = false`), no user id. App hangs are reported (they look like crashes to people).
+- The DSN is injected at build time and is never committed; with an empty DSN the SDK is not started (local and CI builds without it work the same).
+- Breadcrumbs are kept to app events we write ourselves (look change, capture started/finished, develop failed, pose change), never file names, locations or photo contents.
+- **App Store privacy label**: Diagnostics → Crash Data and Other Diagnostic Data, not linked to the user, not used for tracking. Everything else: not collected. The privacy manifest declares the Sentry SDK and required-reason APIs.
+- Settings › Privacy has a "Send crash reports" switch (§10).
 
 ## 13. Onboarding and permissions
 
@@ -405,7 +405,7 @@ The extension shares the camera and develop code with the app (shared package) a
 | Camera permission denied / restricted | Full-screen explanation + Open Settings. Gallery still works. |
 | Photos permission denied (add-only) | Export/auto-export show "Allow adding to Photos" with Open Settings; photos remain in the app. |
 | No RAW on a lens | Processed fallback with badge (§6.4). |
-| Device can't capture RAW at all | Whole app runs in processed mode with an explanation on first launch; the paywall states this before purchase. |
+| Device can't capture RAW at all | Whole app runs in processed mode with an explanation on first launch. |
 | Low storage | < 1 GB free: warning pill. < 300 MB: capture disabled with explanation and a "Manage storage" shortcut. |
 | Thermal state serious/critical | Preview drops to lower resolution and a simpler preview look; critical stops the session with a message (Apple-recommended). |
 | Session interrupted (call, Siri, another app, multitasking) | Black viewfinder with "Camera unavailable" and the reason; auto-resume. |
@@ -414,7 +414,7 @@ The extension shares the camera and develop code with the app (shared package) a
 | Memory warning | Drop render caches; one full-res render at a time, always. |
 | Corrupt or undecodable file | Show a placeholder with "Can't open this file", offer delete or share original. |
 | Very large import (e.g. 100 MP DNG) | Develop with `scaleFactor` for previews; full-res export processed in tiles by Core Image; refuse files above a safety limit with a message. |
-| Clock changes / time travel | Trial uses the earliest trusted date; retention uses capture dates but never purges in the future. |
+| Clock changes / time travel | Retention uses capture dates but never purges in the future. |
 | Duo pose changes mid-timer | Timer continues; layout reflows; the session is not restarted. |
 | Duo accessory not shown by the system | Subject preview silently unavailable; no error. |
 | Locked-capture shots | Ingested at next app launch; shown with a "From Lock Screen" badge until viewed. |
@@ -431,13 +431,13 @@ The extension shares the camera and develop code with the app (shared package) a
 
 ## 17. Out of scope (v1)
 
-Video, Live Photos, Portrait/depth, ProRAW pipeline, 48 MP Bayer RAW, full manual controls (ISO/shutter/WB/focus peaking), user LUT import, more looks, recipe sharing, accounts, cloud sync, analytics, ads, Android, Apple Watch, light leaks/date stamps.
+Video, Live Photos, Portrait/depth, ProRAW pipeline, 48 MP Bayer RAW, full manual controls (ISO/shutter/WB/focus peaking), user LUT import, more looks, recipe sharing, accounts, cloud sync, product analytics, in-app purchases, ads, Android, Apple Watch, light leaks/date stamps.
 
-## 18. Open questions for arul
+## 18. Decisions from arul (29 Nov 2026)
 
-1. After the trial, may people still export/share photos they already took? (We recommend yes; MVP.md said export locks.)
-2. Price: $8.99 (MVP) vs $7.99 / $9.99.
-3. Default retention: keep forever (recommended) vs 30-day trash.
-4. Night suggestion: hint once per session (recommended) or manual only.
-5. Subtitle: "Three Looks from RAW" vs "A Simple RAW Camera".
-6. Crash reporting: v1 relies on Apple's opt-in crash reports (keeps "Data Not Collected"). Sentry would change the privacy label. OK?
+1. **Price**: fully free. No trial, no unlock (replaces the trial + one-time unlock in the brief and MVP).
+2. **Retention**: keep RAWs forever by default; Settings can switch to 30-day trash.
+3. **Night**: a tappable Night chip in low light, like the iOS Camera's Night button; never automatic.
+4. **Crash reporting**: Sentry is required.
+
+Still open: App Store subtitle ("Three Looks from RAW" vs "A Simple RAW Camera"); look direction after review.
