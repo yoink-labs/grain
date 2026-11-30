@@ -107,6 +107,7 @@ struct SettingsView: View {
         }
         .tint(Theme.accent)
         .environment(\.colorScheme, .dark)
+        .statusBarHidden()
     }
 }
 

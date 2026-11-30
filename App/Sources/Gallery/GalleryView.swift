@@ -43,6 +43,7 @@ struct GalleryView: View {
             }
         }
         .tint(Theme.accent)
+        .statusBarHidden()
         .fileImporter(isPresented: $importingFiles, allowedContentTypes: [.rawImage], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await app.importFiles(urls) } }
         }

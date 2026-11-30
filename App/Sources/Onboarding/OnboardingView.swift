@@ -22,6 +22,7 @@ struct OnboardingView: View {
         .foregroundStyle(.white)
         .animation(.smooth(duration: 0.35), value: step)
         .animation(.smooth(duration: 0.35), value: cameraDenied)
+        .statusBarHidden()
     }
 
     // MARK: Screen 1
@@ -61,6 +62,7 @@ struct OnboardingView: View {
         }
         .padding(.horizontal, 28)
         .padding(.bottom, 20)
+        .frame(maxWidth: 560)
     }
 
     private var deniedCard: some View {
@@ -120,6 +122,7 @@ struct OnboardingView: View {
         }
         .padding(.horizontal, 28)
         .padding(.bottom, 20)
+        .frame(maxWidth: 560)
     }
 
     private func enableAutoSave() async {

@@ -49,6 +49,7 @@ extension View {
                 .presentationCornerRadius(28)
                 .presentationDragIndicator(.visible)
                 .environment(\.colorScheme, .dark)
+                .statusBarHidden()
         }
     }
 }
