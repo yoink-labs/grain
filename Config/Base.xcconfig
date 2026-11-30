@@ -1,0 +1,19 @@
+#include "Brand.xcconfig"
+
+// Neutral identifiers: these don't need to change if the product is renamed.
+PRODUCT_BUNDLE_IDENTIFIER = dev.yoinklabs.filmcam
+DEVELOPMENT_TEAM = 64PUT29XZ8
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+SWIFT_VERSION = 6.0
+TARGETED_DEVICE_FAMILY = 1,2
+
+// Sentry DSN (crash reporting). Empty here on purpose: the SDK stays off. The real value is
+// set in the gitignored Local.local.xcconfig (or the Xcode Cloud environment), from
+// `daex secrets get SENTRY_DSN`. xcconfig treats `//` as a comment, so write it as
+//   SENTRY_DSN = https:/$()/<key>@<host>/<project>
+SENTRY_DSN =
+
+// Optional, gitignored per-developer overrides (e.g. signing).
+#include? "Local.local.xcconfig"

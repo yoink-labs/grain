@@ -1,0 +1,4 @@
+// The ONE place the user-facing product name lives.
+// Info.plist (home-screen name, permission prompts) and `AppBrand` in Swift read it.
+// Renaming the app = changing this line.
+APP_DISPLAY_NAME = Grain

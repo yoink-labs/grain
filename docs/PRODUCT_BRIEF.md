@@ -39,7 +39,8 @@ Yoink Labs' answer to Chromagraph Camera: a RAW camera that develops photos with
 - Lock Screen, Control Center and Action Button capture
 
 ## Business
-- Free download with a free trial, then a one-time non-consumable unlock (StoreKit 2). No subscription.
+- Free. No trial, no in-app purchase, no subscription, no ads (decided by arul, 29 Nov 2026; replaces the earlier trial + one-time unlock).
+- Sentry crash and error reporting is required.
 - No backend. Zero infra cost. Follow `.agents/skills/yoink-labs/SKILL.md`.
 
 ## Testing (arul isn't sure how; proposal)

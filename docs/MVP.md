@@ -130,6 +130,8 @@ All three looks share Tone, Color, and Texture sliders that stay inside the look
 
 ## Pricing
 
+> **Superseded (29 Nov 2026):** arul decided Grain is fully free: no trial, no unlock. See SPEC §12. The text below is kept as research history.
+
 Chromagraph is $12.99 paid-upfront with no trial, which is the main objection in reviews. Grain should be a **free download** with a **7-day full trial**, then a **non-consumable IAP** to unlock, **$8.99** (Family Sharing on).
 
 That undercuts Chromagraph, avoids a subscription (unlike “Grain — Film Camera” / Grain Pro), and lets people try it. Implement the trial in-app with StoreKit 2 (`Product.SubscriptionInfo` is the wrong tool here). Record trial start in a way that survives reinstall reasonably well (App Account Token / iCloud keychain if signed in, plus a local stamp). After the trial, the camera can still open, but capture, export, and look changes require the unlock. Restore Purchases is required.

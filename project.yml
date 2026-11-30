@@ -1,0 +1,112 @@
+# XcodeGen spec: the source of truth for the Xcode project. Run `scripts/bootstrap.sh`
+# (or `xcodegen generate`); the generated Camera.xcodeproj is not committed.
+name: Camera
+options:
+  bundleIdPrefix: dev.yoinklabs
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+
+settings:
+  base:
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+packages:
+  DevelopKit:
+    path: Packages/DevelopKit
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    from: 9.36.0
+
+targets:
+  CameraApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/Sources
+      - path: App/Resources
+    dependencies:
+      - package: DevelopKit
+        product: DevelopCore
+      - package: DevelopKit
+        product: DevelopKit
+      - package: DevelopKit
+        product: CaptureKit
+      - package: Sentry
+        product: Sentry
+    settings:
+      base:
+        PRODUCT_NAME: CameraApp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: App/Info.plist
+        SUPPORTS_MACCATALYST: NO
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        CFBundleName: $(APP_DISPLAY_NAME)
+        AppDisplayName: $(APP_DISPLAY_NAME)
+        SentryDSN: $(SENTRY_DSN)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: $(APP_DISPLAY_NAME) uses the camera to take photos.
+        NSPhotoLibraryAddUsageDescription: $(APP_DISPLAY_NAME) saves your finished photos to your library.
+        NSLocationWhenInUseUsageDescription: $(APP_DISPLAY_NAME) adds the location to photos when you turn on Save Location.
+        UILaunchScreen:
+          UIColorName: ""
+        UIStatusBarHidden: true
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+    preBuildScripts:
+      - name: Bundle mock fixtures (Debug)
+        basedOnDependencyAnalysis: false
+        script: |
+          # Debug builds carry a few fetched fixture RAWs so the mock camera "captures" real DNGs
+          # in the Simulator. Release builds never include them.
+          DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/MockFixtures"
+          rm -rf "$DEST"
+          if [ "$CONFIGURATION" = "Debug" ] && [ -d "$SRCROOT/Fixtures/raw" ]; then
+            mkdir -p "$DEST"
+            for f in apple-iphone12pro-proraw-lake-sky.dng apple-iphonexs-bayer-facade-ivy-dusk.dng canon-eos70d-adobedng-night-street-portrait.dng; do
+              [ -f "$SRCROOT/Fixtures/raw/$f" ] && cp "$SRCROOT/Fixtures/raw/$f" "$DEST/"
+            done
+          fi
+          exit 0
+    scheme:
+      testTargets:
+        - CameraAppTests
+      commandLineArguments:
+        "-mockCamera": false
+
+  CameraAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AppTests
+    dependencies:
+      - target: CameraApp
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: $(TEST_HOST)
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/CameraApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/CameraApp
