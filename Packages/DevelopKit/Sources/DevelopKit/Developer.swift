@@ -35,6 +35,8 @@ public final class Developer: Sendable {
 
     public let context: CIContext
     public static let workingSpace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!
+    /// Cube-root → `Shaper` encoding, as `CIColorCurves` data (RGB float triplets).
+    static let shaperCurve: Data = Shaper.curveTable().withUnsafeBufferPointer { Data(buffer: $0) }
     public static let outputSpace = CGColorSpace(name: CGColorSpace.displayP3)!
 
     private let cubes = Mutex<[CubeKey: LookCube]>([:])
@@ -226,7 +228,7 @@ public final class Developer: Sendable {
     func applyCube(_ image: CIImage, cube: LookCube, shaped: Bool) -> CIImage {
         var input = image
         if shaped {
-            // x → (max(x,0)/maxLinear)^(1/gamma)
+            // x → Shaper.encode(x): cube root of x / maxLinear, then a 1D curve to the log encoding.
             let s = CGFloat(1 / Shaper.maxLinear)
             input = input
                 .applyingFilter("CIColorMatrix", parameters: [
@@ -238,7 +240,12 @@ public final class Developer: Sendable {
                     "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
                     "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
                 ])
-                .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 1 / Shaper.gamma])
+                .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 1 / Shaper.preGamma])
+                .applyingFilter("CIColorCurves", parameters: [
+                    "inputCurvesData": Self.shaperCurve,
+                    "inputCurvesDomain": CIVector(x: 0, y: 1),
+                    "inputColorSpace": Developer.workingSpace,
+                ])
         } else {
             input = input.applyingFilter("CILinearToSRGBToneCurve")
                 .applyingFilter("CIColorClamp", parameters: [

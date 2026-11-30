@@ -81,7 +81,7 @@ public enum LookRegistry {
             saturation: -0.04,
             skinProtection: 0.85,
             skinLightness: 0.015,
-            split: .init(shadowHue: 195, shadowAmount: 0.014, highlightHue: 50, highlightAmount: 0.028, balance: 0.15),
+            split: .init(shadowHue: 195, shadowAmount: 0.014, highlightHue: 50, highlightAmount: 0.02, balance: 0.15),
             bands: [
                 HueBand(hue: 135, width: 45, saturation: -0.05, hueShift: 10),                     // greens toward teal
                 HueBand(hue: 102, width: 28, saturation: -0.12, hueShift: -6),                     // yellows → warm, less lemon
@@ -102,7 +102,7 @@ public enum LookRegistry {
     static let punch1 = LookParameters(
         exposure: 0.7,
         whiteBalance: .init(mired: 0, tint: -1.0),
-        tone: .init(mid: 0.48, slope: 0.27, black: 0.01, white: 0.975, toe: 1.6, shoulder: 2.0, huePreservation: 0.25, shoulderStart: 0.6, toeStart: 0.8, shadowSlope: 0.2),
+        tone: .init(mid: 0.48, slope: 0.27, black: 0.01, white: 0.965, toe: 1.6, shoulder: 2.0, huePreservation: 0.3, shoulderStart: 0.6, toeStart: 1.1, shadowSlope: 0.17),
         color: .init(
             saturation: 0.28,
             skinProtection: 0.75,
@@ -133,7 +133,7 @@ public enum LookRegistry {
             saturation: 0.05,
             skinProtection: 0.95,
             skinLightness: 0,
-            split: .init(shadowHue: 210, shadowAmount: 0.03, highlightHue: 42, highlightAmount: 0.018, balance: 0.2),
+            split: .init(shadowHue: 210, shadowAmount: 0.016, highlightHue: 42, highlightAmount: 0.018, balance: 0.2),
             bands: [
                 HueBand(hue: 60, width: 30, saturation: 0.1),                        // lamp ambers rich
                 HueBand(hue: 140, width: 45, saturation: -0.25),                     // no sodium-green murk

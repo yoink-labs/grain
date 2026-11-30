@@ -6,11 +6,35 @@ import Foundation
 /// (≈ +6.5 stops over mid-gray), a 33³ cube still has samples at −8.5, −5.5,
 /// −3.8 and −2.5 stops, so shadows interpolate smoothly.
 public enum Shaper {
-    public static let gamma = 3.0
     public static let maxLinear = 16.0
+    /// Log toe: below `toe` the encoding turns linear, so black stays finite.
+    ///
+    /// Log spacing gives every stop from deep shadow to highlight about the same number of
+    /// cube cells (≈ 6 per stop on a 65³ cube above mid-shadow). A plain cube root gave
+    /// only ≈ 2 per stop around skin and shadow levels, so a face in shade sat about one cell
+    /// from the neutral axis and interpolation leaked grey's grading (Night's cool shadows)
+    /// into it.
+    public static let toe = 0.01
+    static let norm = log2(1 + maxLinear / toe)
 
-    @inline(__always) public static func encode(_ x: Double) -> Double { pow(max(x, 0) / maxLinear, 1 / gamma) }
-    @inline(__always) public static func decode(_ v: Double) -> Double { maxLinear * pow(max(v, 0), gamma) }
+    @inline(__always) public static func encode(_ x: Double) -> Double {
+        min(1, log2(1 + max(x, 0) / toe) / norm)
+    }
+    @inline(__always) public static func decode(_ v: Double) -> Double {
+        toe * (pow(2, max(v, 0) * norm) - 1)
+    }
+
+    /// Core Image applies the shaper in two steps: a cube root of `x / maxLinear` (exact,
+    /// `CIGammaAdjust`), then this 1D curve from the cube root to `encode` (`CIColorCurves`).
+    /// The curve is smooth in the cube-root domain, so 4096 linear samples are exact to ~1e-6.
+    public static let preGamma = 3.0
+    public static func curveTable(samples: Int = 4096) -> [Float] {
+        (0..<samples).flatMap { i -> [Float] in
+            let u = Double(i) / Double(samples - 1)
+            let e = Float(encode(maxLinear * pow(u, preGamma)))
+            return [e, e, e]
+        }
+    }
 }
 
 /// A baked 3D LUT in Core Image's `CIColorCube` layout (RGBA Float32, red fastest).
