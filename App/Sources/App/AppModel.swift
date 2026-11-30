@@ -26,13 +26,28 @@ final class AppModel {
         }
     }
 
-    /// Simulator and `-mockCamera` use the mock source; devices use AVFoundation (M2).
+    /// Simulator and `-mockCamera` use the mock source; devices use AVFoundation.
     static func makeSource() -> any CaptureSource {
-        let fixtures = (Bundle.main.urls(forResourcesWithExtension: "dng", subdirectory: "MockFixtures") ?? [])
+        #if targetEnvironment(simulator)
+        return makeMockSource()
+        #else
+        if ProcessInfo.processInfo.arguments.contains("-mockCamera") { return makeMockSource() }
+        return AVCaptureSource()
+        #endif
+    }
+
+    /// The mock previews the first fixture. `-mockDark` puts the night street first, so the
+    /// Night chip can be checked against a real low-light exposure in the Simulator.
+    static func makeMockSource() -> any CaptureSource {
+        var fixtures = (Bundle.main.urls(forResourcesWithExtension: "dng", subdirectory: "MockFixtures") ?? [])
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        // `-mockDark`: frames report low light, to exercise the Night chip in the Simulator.
-        let dark = ProcessInfo.processInfo.arguments.contains("-mockDark")
-        return MockCaptureSource(fixtures: fixtures, reportedISO: dark ? 3200 : 100)
+        if ProcessInfo.processInfo.arguments.contains("-mockDark"),
+           let night = fixtures.firstIndex(where: { $0.lastPathComponent.contains("night") }) {
+            fixtures.insert(fixtures.remove(at: night), at: 0)
+        } else if let lake = fixtures.firstIndex(where: { $0.lastPathComponent.contains("lake") }) {
+            fixtures.insert(fixtures.remove(at: lake), at: 0)
+        }
+        return MockCaptureSource(fixtures: fixtures)
     }
 
     func start() async {

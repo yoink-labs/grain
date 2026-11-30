@@ -2,6 +2,7 @@ import CoreImage
 import DevelopCore
 import DevelopKit
 import Foundation
+import ImageIO
 import os
 import Synchronization
 
@@ -10,6 +11,10 @@ import Synchronization
 /// Preview frames are a slowly panning neutral develop of a fixture RAW (or a generated
 /// test chart if no fixture is bundled). `capture` returns the fixture's DNG bytes, so the
 /// whole capture → library → develop path is exercised with real RAW data.
+///
+/// Frames report the preview fixture's own EXIF exposure (ISO, shutter, f-number), so the
+/// Night suggestion reacts to the scene like it would on a phone: a daylight fixture meters
+/// bright, a night fixture meters dark. Put a night fixture first to test low light.
 public final class MockCaptureSource: CaptureSource {
     private struct State {
         var running = false
@@ -24,7 +29,8 @@ public final class MockCaptureSource: CaptureSource {
     private let fixtures: [URL]
     private let frameRate: Double
     private let base: CIImage
-    private let reportedISO: Double
+    /// Exposure of the fixture shown in the preview (nil for the generated chart).
+    private let previewMetering: Metering?
 
     public static let lenses = [
         CameraLens(id: "mock.ultra", position: .back, zoomFactor: 0.5, supportsRAW: true, supportsFlash: false),
@@ -32,12 +38,12 @@ public final class MockCaptureSource: CaptureSource {
         CameraLens(id: "mock.front", position: .front, zoomFactor: 1, supportsRAW: false, supportsFlash: false),
     ]
 
-    /// - Parameter fixtures: RAW files to "capture" (round-robin). Empty = generated chart only.
-    /// - Parameter reportedISO: ISO reported with preview frames (≥ 1600 simulates low light).
-    public init(fixtures: [URL], frameRate: Double = 30, reportedISO: Double = 100) {
+    /// - Parameter fixtures: RAW files to "capture" (round-robin). The first one is the preview.
+    ///   Empty = generated chart only.
+    public init(fixtures: [URL], frameRate: Double = 30) {
         self.fixtures = fixtures
-        self.reportedISO = reportedISO
         self.frameRate = frameRate
+        previewMetering = fixtures.first.flatMap(Metering.init(contentsOf:))
         let log = Logger(subsystem: "dev.yoinklabs.camera", category: "mock")
         var developed: CIImage?
         if let first = fixtures.first {
@@ -123,8 +129,33 @@ public final class MockCaptureSource: CaptureSource {
         }
         let url = fixtures[index % fixtures.count]
         let data = try Data(contentsOf: url)
+        let metering = Metering(contentsOf: url)
         return CapturedPhoto(data: data, kind: .bayerRAW, fileExtension: url.pathExtension.lowercased(),
-                             lensLabel: lens.label, iso: 100, exposureDuration: 1.0 / 120)
+                             lensLabel: lens.label, iso: metering?.iso, exposureDuration: metering?.exposureDuration)
+    }
+
+    /// The preview fixture's exposure as the mock reports it with every frame.
+    public var previewSceneEV100: Double? {
+        previewMetering.map { SceneLight.ev100(iso: $0.iso, exposureDuration: $0.exposureDuration, aperture: $0.aperture) }
+    }
+
+    /// Exposure recorded in a RAW file's EXIF.
+    struct Metering {
+        var iso: Double
+        var exposureDuration: Double
+        var aperture: Double
+
+        init?(contentsOf url: URL) {
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+                  let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
+                  let iso = (exif[kCGImagePropertyExifISOSpeedRatings] as? [NSNumber])?.first?.doubleValue,
+                  let duration = (exif[kCGImagePropertyExifExposureTime] as? NSNumber)?.doubleValue,
+                  iso > 0, duration > 0 else { return nil }
+            self.iso = iso
+            self.exposureDuration = duration
+            self.aperture = (exif[kCGImagePropertyExifFNumber] as? NSNumber)?.doubleValue ?? SceneLight.typicalAperture
+        }
     }
 
     // MARK: Frames
@@ -146,7 +177,10 @@ public final class MockCaptureSource: CaptureSource {
                 .concatenating(CGAffineTransform(translationX: e.midX + dx, y: e.midY + dy)))
             .cropped(to: e)
         if bias != 0 { img = img.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: bias]) }
-        return PreviewFrame(image: img, timestamp: t, exposureDuration: reportedISO >= 1600 ? 1.0 / 15 : 1.0 / 120, iso: reportedISO)
+        // Exposure compensation brightens the frame by raising the (simulated) exposure time.
+        let m = previewMetering
+        return PreviewFrame(image: img, timestamp: t, exposureDuration: m.map { $0.exposureDuration * pow(2, bias) },
+                            iso: m?.iso, aperture: m?.aperture)
     }
 
     /// Procedural scene for when no fixture is available: gray ramp, colour patches, sky gradient.
