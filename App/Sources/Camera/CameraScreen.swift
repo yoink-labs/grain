@@ -13,8 +13,12 @@ struct CameraScreen: View {
                 Theme.background.ignoresSafeArea()
                 switch kind {
                 case .compact:
-                    CompactCameraLayout(showGallery: $showGallery, insets: proxy.safeAreaInsets,
-                                        occlusions: OcclusionReader.regions(proxy))
+                    let occlusions = OcclusionReader.regions(proxy)
+                    let i = proxy.safeAreaInsets
+                    CompactCameraLayout(showGallery: $showGallery,
+                                        insets: EdgeInsets(top: OcclusionReader.topInset(insets: i, occlusions: occlusions),
+                                                           leading: i.leading, bottom: i.bottom, trailing: i.trailing),
+                                        occlusions: occlusions)
                         .ignoresSafeArea()
                 case .wide: WideCameraLayout(showGallery: $showGallery)
                 case .tripod: TripodCameraLayout(showGallery: $showGallery)
@@ -32,9 +36,12 @@ struct CameraScreen: View {
 
 // MARK: - Compact (iPhone, Duo closed / Standing)
 
-/// Full-width viewfinder; controls below it when they fit, otherwise overlaid on a scrim.
-/// Lays out against the whole screen and keeps clear only of real occlusions (e.g. the Duo
-/// outer display's corner camera), instead of the coarse safe area that would letterbox us.
+/// The whole screen is camera: the viewfinder fills it edge to edge when that crops the photo
+/// only a little (Duo outer display, 3:2 and 16:9 on phones). Otherwise the photo frame sits at
+/// full width over a blurred, darkened copy of the live feed. Never black bars.
+///
+/// When the screen reserves a side strip (the Duo outer display's status island and camera;
+/// a phone held sideways), the controls move into a rail in that strip instead of a top bar.
 struct CompactCameraLayout: View {
     @Environment(AppModel.self) private var app
     @Binding var showGallery: Bool
@@ -42,34 +49,48 @@ struct CompactCameraLayout: View {
     let insets: EdgeInsets
     let occlusions: [CGRect]
 
-    static let topBarHeight: CGFloat = 48
-    static let controlsHeight: CGFloat = 196
-
     var body: some View {
         let camera = app.camera
         GeometryReader { proxy in
             let full = proxy.size
-            let frame = CompactFrame(screen: full, safeTop: OcclusionReader.topInset(insets: insets, occlusions: occlusions),
-                                     safeBottom: insets.bottom, aspect: camera.aspect.value,
-                                     topBar: Self.topBarHeight, controls: Self.controlsHeight)
-            let trailingClear = OcclusionReader.trailingClearance(occlusions: occlusions, inTopBand: frame.topBarRect)
+            let frame = CompactFrame(screen: full, insets: insets, occlusions: occlusions, aspect: camera.aspect.value)
 
-            ZStack(alignment: .top) {
-                Viewfinder(camera: camera)
-                    .frame(width: frame.viewfinder.width, height: frame.viewfinder.height)
-                    .position(x: frame.viewfinder.midX, y: frame.viewfinder.midY)
+            ZStack(alignment: .topLeading) {
+                Viewfinder(camera: camera, photoRect: frame.photo, chromeInsets: frame.chromeInsets)
+                    .frame(width: full.width, height: full.height)
 
-                TopBar(camera: camera)
-                    .padding(.trailing, trailingClear)
-                    .frame(width: full.width, height: frame.topBarRect.height)
-                    .background(frame.overlaysTop ? AnyShapeStyle(LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Color.black))
-                    .position(x: full.width / 2, y: frame.topBarRect.midY)
+                if let rail = frame.rail {
+                    LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: full.width - rail.minX + 60, height: full.height)
+                        .offset(x: rail.minX - 60)
+                        .allowsHitTesting(false)
+                    CameraRail(camera: camera)
+                        .frame(width: rail.width, height: rail.height)
+                        .offset(x: rail.minX, y: rail.minY)
+                } else if let top = frame.topBar {
+                    LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(width: full.width, height: top.height + 28)
+                        .allowsHitTesting(false)
+                    TopBar(camera: camera)
+                        .padding(.trailing, OcclusionReader.trailingClearance(occlusions: occlusions, inTopBand: top))
+                        .frame(width: full.width, height: top.height - top.minY - insets.top)
+                        .offset(y: insets.top)
+                }
 
-                CompactControls(camera: camera, showGallery: $showGallery)
-                    .padding(.bottom, insets.bottom)
-                    .frame(width: full.width, height: frame.controlsRect.height)
-                    .background(frame.overlaysBottom ? AnyShapeStyle(LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Color.black))
-                    .position(x: full.width / 2, y: frame.controlsRect.midY)
+                LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom)
+                    .frame(width: full.width, height: frame.controls.height + 36)
+                    .offset(y: frame.controls.minY - 36)
+                    .allowsHitTesting(false)
+                Group {
+                    if frame.rail != nil {
+                        RailBottomControls(camera: camera, showGallery: $showGallery)
+                    } else {
+                        CompactControls(camera: camera, showGallery: $showGallery)
+                    }
+                }
+                .padding(.bottom, insets.bottom)
+                .frame(width: frame.controls.width, height: frame.controls.height)
+                .offset(x: frame.controls.minX, y: frame.controls.minY)
             }
             .frame(width: full.width, height: full.height)
         }
@@ -97,36 +118,108 @@ struct CompactControls: View {
     }
 }
 
+/// Side rail (Duo outer display, phone held sideways): every setting, lenses and flip,
+/// so the bottom only carries looks and the shutter.
+struct CameraRail: View {
+    let camera: CameraModel
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content(showsTitles: true, spacing: 6)
+            content(showsTitles: false, spacing: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func content(showsTitles: Bool, spacing: CGFloat) -> some View {
+        VStack(spacing: spacing) {
+            TopBarItems(camera: camera, axis: .vertical, showsTitles: showsTitles)
+            Spacer(minLength: 10)
+            LensPills(camera: camera, axis: .vertical)
+            FlipButton(camera: camera, size: 44)
+                .padding(.top, 6)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Bottom of the rail layout: looks above, last shot and shutter below.
+struct RailBottomControls: View {
+    let camera: CameraModel
+    @Binding var showGallery: Bool
+    var body: some View {
+        VStack(spacing: 12) {
+            LookStrip(camera: camera, axis: .horizontal)
+            HStack {
+                LastShotButton(camera: camera, showGallery: $showGallery)
+                Spacer()
+                ShutterButton(camera: camera, size: 72)
+                Spacer()
+                Color.clear.frame(width: 52, height: 52)
+            }
+            .padding(.horizontal, 24)
+        }
+        .padding(.bottom, 8)
+        .frame(maxHeight: .infinity, alignment: .bottom)
+    }
+}
+
 /// Geometry of the compact layout (pure; unit-tested).
 struct CompactFrame: Equatable {
-    var viewfinder: CGRect
-    var topBarRect: CGRect
-    var controlsRect: CGRect
-    var overlaysTop: Bool
-    var overlaysBottom: Bool
+    /// The photo frame in screen points; extends past the screen when the viewfinder fills it.
+    var photo: CGRect
+    /// Top bar band (from the screen top), or nil in the rail layout.
+    var topBar: CGRect?
+    /// Side rail for controls, or nil.
+    var rail: CGRect?
+    /// Bottom controls band (including the bottom safe area).
+    var controls: CGRect
+    /// How much of each edge the chrome covers (for viewfinder badges).
+    var chromeInsets: EdgeInsets
 
-    /// - Parameter aspect: long ÷ short edge of the photo; the phone is upright so the frame is portrait.
-    init(screen: CGSize, safeTop: CGFloat, safeBottom: CGFloat, aspect: Double, topBar: CGFloat, controls: CGFloat) {
+    static let topBarHeight: CGFloat = 52
+    static let controlsHeight: CGFloat = 196
+    static let railControlsHeight: CGFloat = 150
+    /// A side safe inset at least this wide becomes the control rail.
+    static let railMinInset: CGFloat = 44
+
+    /// - Parameter aspect: long ÷ short edge of the photo.
+    init(screen: CGSize, insets: EdgeInsets, occlusions: [CGRect] = [], aspect: Double) {
         let w = screen.width, h = screen.height
-        let vfH = min(w * CGFloat(aspect), h)
-        let vfW = vfH / CGFloat(aspect)
-        let top = safeTop + topBar
-        let bottom = controls + safeBottom
-        topBarRect = CGRect(x: 0, y: 0, width: w, height: top)
-        controlsRect = CGRect(x: 0, y: h - bottom, width: w, height: bottom)
-        if top + vfH + bottom <= h {
-            // Everything fits: stack, centring the spare space around the viewfinder.
-            let spare = h - top - vfH - bottom
-            viewfinder = CGRect(x: (w - vfW) / 2, y: top + spare * 0.35, width: vfW, height: vfH)
-            overlaysTop = false; overlaysBottom = false
-        } else if top + vfH <= h - 64 {
-            // Viewfinder below the top bar; controls overlap its lower part.
-            viewfinder = CGRect(x: (w - vfW) / 2, y: top, width: vfW, height: vfH)
-            overlaysTop = false; overlaysBottom = true
+        let fill = PhotoFrame.fillRect(in: screen, aspect: aspect)
+        let fills = PhotoFrame.hiddenFraction(area: screen, photo: fill) <= PhotoFrame.maxHiddenFraction
+
+        if insets.trailing >= Self.railMinInset {
+            // Rail in the reserved side strip, starting below anything occluding its top.
+            let strip = CGRect(x: w - insets.trailing, y: 0, width: insets.trailing, height: h)
+            let railTop = max(insets.top, occlusions.filter { $0.intersects(strip) }.map(\.maxY).max() ?? 0) + 6
+            rail = CGRect(x: strip.minX, y: railTop, width: strip.width, height: h - insets.bottom - railTop)
+            topBar = nil
+            let controlsH = Self.railControlsHeight + insets.bottom
+            controls = CGRect(x: 0, y: h - controlsH, width: strip.minX, height: controlsH)
+            if fills {
+                photo = fill
+            } else {
+                let area = CGSize(width: strip.minX, height: h)
+                photo = PhotoFrame.fitRect(in: area, aspect: aspect)
+            }
+            chromeInsets = EdgeInsets(top: insets.top, leading: 0, bottom: controlsH, trailing: insets.trailing)
         } else {
-            // Short screens (Duo outer display): full-bleed viewfinder, both bars overlaid.
-            viewfinder = CGRect(x: (w - vfW) / 2, y: max(0, (h - vfH) / 2), width: vfW, height: vfH)
-            overlaysTop = true; overlaysBottom = true
+            let top = CGRect(x: 0, y: 0, width: w, height: insets.top + Self.topBarHeight)
+            topBar = top
+            rail = nil
+            let controlsH = Self.controlsHeight + insets.bottom
+            controls = CGRect(x: 0, y: h - controlsH, width: w, height: controlsH)
+            if fills {
+                photo = fill
+            } else {
+                // Full width below the top bar; centred in the space between the bars when it fits.
+                let fit = PhotoFrame.fitRect(in: CGSize(width: w, height: h), aspect: aspect)
+                let room = controls.minY - top.maxY
+                let y = fit.height <= room ? top.maxY + (room - fit.height) * 0.35 : min(top.maxY, h - fit.height)
+                photo = CGRect(x: fit.minX, y: max(0, y), width: fit.width, height: fit.height)
+            }
+            chromeInsets = EdgeInsets(top: top.height, leading: 0, bottom: controlsH, trailing: 0)
         }
     }
 }
@@ -173,9 +266,7 @@ struct WideCameraLayout: View {
                     .transition(.move(edge: .leading))
             }
             Viewfinder(camera: camera)
-                .aspectRatio(camera.aspect.value, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.vertical, 12)
             ControlRail(camera: camera, showGallery: $showGallery)
                 .frame(width: 104)
         }
@@ -213,7 +304,6 @@ struct TripodCameraLayout: View {
         if #available(iOS 27.1, *) {
             ArrangementView {
                 Viewfinder(camera: camera)
-                    .aspectRatio(camera.aspect.value, contentMode: .fit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } secondary: {
                 TripodControls(camera: camera, showGallery: $showGallery)

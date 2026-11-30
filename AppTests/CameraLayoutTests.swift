@@ -1,4 +1,5 @@
 import CoreGraphics
+import SwiftUI
 import Testing
 @testable import CameraApp
 
@@ -34,24 +35,47 @@ struct CameraLayoutTests {
 }
 
 struct CompactFrameTests {
-    @Test func duoOuterDisplayIsFullBleed() {
-        // 466×678 pt outer display, corner camera occlusion: no side bars, overlays on.
-        let f = CompactFrame(screen: CGSize(width: 466, height: 678), safeTop: 0, safeBottom: 34,
-                             aspect: 4.0 / 3, topBar: 48, controls: 196)
-        #expect(abs(f.viewfinder.width - 466) < 0.5)
-        #expect(f.overlaysTop && f.overlaysBottom)
+    /// Duo outer display: 466×678 pt, right strip reserved for the status island and camera.
+    static let duoInsets = EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 84)
+    static let duoOcclusions = [CGRect(x: 382, y: 0, width: 84, height: 82)]
+
+    @Test func duoOuterFillsTheWholeScreenWithASideRail() {
+        let f = CompactFrame(screen: CGSize(width: 466, height: 678), insets: Self.duoInsets,
+                             occlusions: Self.duoOcclusions, aspect: 4.0 / 3)
+        // Viewfinder covers every point of the screen (crops ~8% of the 4:3 frame's width).
+        #expect(f.photo.contains(CGRect(x: 0, y: 0, width: 466, height: 678)))
+        #expect(f.topBar == nil)
+        let rail = try! #require(f.rail)
+        #expect(rail.minX == 382 && rail.minY >= 82, "rail sits in the strip, below the island")
+        #expect(f.controls.maxX <= 382, "bottom controls stay left of the rail")
     }
 
-    @Test func tallPhoneKeepsViewfinderFullWidth() {
-        let f = CompactFrame(screen: CGSize(width: 402, height: 874), safeTop: 62, safeBottom: 34,
-                             aspect: 4.0 / 3, topBar: 48, controls: 196)
-        #expect(abs(f.viewfinder.width - 402) < 0.5)
-        #expect(f.viewfinder.minY >= 62 + 48)
+    @Test func tallPhoneShowsTheTrueFrameOverABackdrop() {
+        // 4:3 on a 19.5:9 phone would hide 39% of the photo if filled: frame at full width instead.
+        let f = CompactFrame(screen: CGSize(width: 402, height: 874),
+                             insets: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0), aspect: 4.0 / 3)
+        #expect(abs(f.photo.width - 402) < 0.5 && abs(f.photo.height - 536) < 0.5)
+        #expect(f.photo.minY >= 62 + CompactFrame.topBarHeight - 4)
+        #expect(f.rail == nil && f.topBar != nil)
     }
 
-    @Test func squareAspectStacksWithoutOverlay() {
-        let f = CompactFrame(screen: CGSize(width: 402, height: 874), safeTop: 62, safeBottom: 34,
-                             aspect: 1, topBar: 48, controls: 196)
-        #expect(!f.overlaysTop && !f.overlaysBottom)
+    @Test func sixteenNineFillsATallPhone() {
+        let f = CompactFrame(screen: CGSize(width: 402, height: 874),
+                             insets: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0), aspect: 16.0 / 9)
+        #expect(f.photo.contains(CGRect(x: 0, y: 0, width: 402, height: 874)))
+    }
+
+    @Test func squareOnDuoOuterFitsLeftOfTheRail() {
+        let f = CompactFrame(screen: CGSize(width: 466, height: 678), insets: Self.duoInsets,
+                             occlusions: Self.duoOcclusions, aspect: 1)
+        #expect(abs(f.photo.width - 382) < 0.5 && abs(f.photo.height - 382) < 0.5)
+    }
+
+    @Test func photoFrameRuleFillsOnlyWhenItCropsLittle() {
+        #expect(PhotoFrame.hiddenFraction(area: CGSize(width: 466, height: 678),
+                                          photo: PhotoFrame.fillRect(in: CGSize(width: 466, height: 678), aspect: 4.0 / 3)) < 0.1)
+        // Landscape area → landscape frame.
+        let r = PhotoFrame.rect(in: CGSize(width: 800, height: 600), aspect: 4.0 / 3)
+        #expect(abs(r.width - 800) < 0.5 && abs(r.height - 600) < 0.5)
     }
 }

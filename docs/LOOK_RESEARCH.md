@@ -24,7 +24,15 @@ Web research behind the look rebuild. Ideas and published maths are fair game; c
 - Grain: apply last at output size; ~3 levels (8-bit) σ at mid-grey at viewing size; mostly mono.
 - Halation: soft threshold in linear light, two Gaussians (r, 2.5r), orange near the edge, red further out.
 
+## Lessons from arul's iPhone Duo RAWs (30 Nov)
+Five Duo wide (26 mm f/1.6) daylight RAWs: backlit portraits in harsh sun, open-shade portraits, cloudy and hazy landscapes. Measured with `look-render patch` (OKLCh of 4% patches, Apple default vs each look) and `look-render trace` (one colour through each engine stage).
+- **Cube resolution, not the look maths, broke skin in shade.** With a cube-root shaper a 65³ cube has only ≈ 2 cells per stop around skin/shadow levels, so a face in shade (C/L ≈ 0.03–0.08) sat about one cell from the neutral axis; trilinear interpolation leaked grey's grading (Night's cool shadow tint) into it and faces went purple. The shaper is now log-spaced (toe 0.01, ≈ 6 cells per stop above mid-shadow). A 128³ cube would still not be enough on its own.
+- **Skin in shade is low-saturation and redder** (hue ≈ 35–45°, C/L ≈ 0.03) than the textbook skin patches; the skin window and saturation gate now cover it, and detection runs before the look's white balance.
+- **A cool shadow tint is several times the chroma of shaded skin**, so even 20% of it reads as bruising: shadow tints skip skin and warm low-chroma colours entirely.
+- **Apple's local tone mapping lifts faces against bright skies**; our global curves can't fully match it. Punch now opens its shadows; a local shadow lift is the next candidate for backlit portraits.
+
 ## Next candidates (not done yet)
+0. Local shadow lift (guided-filter base layer) for backlit portraits, as Apple's render does.
 1. Per-channel tone in AgX-style inset primaries (MIT matrices) for more natural highlight desaturation.
 2. Scene-linear offset per look instead of only a display black point.
 3. Two-Gaussian, red/orange halation.

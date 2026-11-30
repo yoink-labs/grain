@@ -13,3 +13,7 @@ xcuserdata/
 # Never commit keys
 *.p8
 .env
+
+# arul's private Duo RAWs for look tuning, and their renders (never commit)
+Fixtures/duo/
+.ade/look-tests-duo/

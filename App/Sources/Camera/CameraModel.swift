@@ -141,20 +141,13 @@ final class CameraModel {
         let store = frames
         let params = previewParameters
         frameTask = Task.detached(priority: .userInitiated) { [weak self] in
-            var darkSince: TimeInterval?, brightSince: TimeInterval?
-            var reportedDark = false
+            var gate = LowLightGate()
             for await frame in stream {
                 if Task.isCancelled { break }
                 let looked = Developer.shared.previewLook(frame.image, parameters: params.get())
                 store.set(looked)
-                // Night suggestion with 2 s hysteresis each way (SPEC §7.3).
-                let dark = (frame.exposureDuration ?? 0) >= 1.0 / 15 || (frame.iso ?? 0) >= 1600
-                if dark { brightSince = nil; darkSince = darkSince ?? frame.timestamp } else { darkSince = nil; brightSince = brightSince ?? frame.timestamp }
-                let shouldBeDark = reportedDark ? !(brightSince.map { frame.timestamp - $0 >= 2 } ?? false)
-                                                : (darkSince.map { frame.timestamp - $0 >= 2 } ?? false)
-                if shouldBeDark != reportedDark {
-                    reportedDark = shouldBeDark
-                    await MainActor.run { self?.isDark = shouldBeDark }
+                if let changed = gate.update(ev: frame.sceneEV100, at: frame.timestamp) {
+                    await MainActor.run { self?.isDark = changed }
                 }
             }
         }
@@ -256,5 +249,26 @@ final class CameraModel {
                 return
             }
         }
+    }
+}
+
+/// Night suggestion gate (SPEC §7.3): the scene must meter as low light (`SceneLight`, from
+/// the exposure auto-exposure chose) for 2 s before the chip shows, and bright for 2 s before
+/// it hides. No reading (nil EV) never counts as dark.
+struct LowLightGate {
+    static let hold: TimeInterval = 2
+    private(set) var isLowLight = false
+    private var pendingSince: TimeInterval?
+
+    /// Returns the new state when it flips, otherwise nil.
+    mutating func update(ev: Double?, at time: TimeInterval) -> Bool? {
+        let target = ev.map { SceneLight.isLowLight(ev: $0, wasLowLight: isLowLight) } ?? false
+        guard target != isLowLight else { pendingSince = nil; return nil }
+        let since = pendingSince ?? time
+        pendingSince = since
+        guard time - since >= Self.hold else { return nil }
+        isLowLight = target
+        pendingSince = nil
+        return target
     }
 }

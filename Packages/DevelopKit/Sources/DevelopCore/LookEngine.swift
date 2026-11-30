@@ -14,12 +14,12 @@ public struct LookEngine: Sendable {
     private let highlightTint: SIMD2<Double>
     private let splitPivot: Double
 
-    /// Skin hue window in OKLCh (light to deep skin tones cluster around 45–70°).
-    /// Skin in OKLCh spans hue ≈ 44° (deep, red-brown) to ≈ 85° (pale, yellow): full
-    /// protection across that whole range, fading to zero 20° outside it.
-    public static let skinHue = 64.0
-    public static let skinPlateau = 22.0
-    public static let skinWidth = 42.0
+    /// Skin hue window in OKLCh. Skin spans hue ≈ 44° (deep, red-brown) to ≈ 85° (pale,
+    /// yellow), and skin in shade drifts redder, to ≈ 35° (measured on iPhone Duo portraits
+    /// in open shade). Full protection over 34–86°, fading to zero 22° outside it.
+    public static let skinHue = 60.0
+    public static let skinPlateau = 26.0
+    public static let skinWidth = 48.0
 
     public init(_ parameters: LookParameters) {
         self.parameters = parameters
@@ -38,7 +38,17 @@ public struct LookEngine: Sendable {
 
     /// Scene-linear P3 → display-linear P3 in 0…1.
     public func apply(_ input: RGB) -> RGB {
+        // Skin is detected once, on the camera's own colour before the look's white balance:
+        // low-chroma skin (shade, deep skin) is easily pushed out of the skin window by a
+        // cool white balance, and then every later step would grade it like any other colour.
+        let skin = Self.skinWeight(ColorMath.oklab(fromP3: Self.compressNegative(input)))
         var c = whiteBalance * (input * exposureGain)
+        // Skin keeps the camera's white balance: cooling or tinting it turns low-chroma skin
+        // grey or blue. A warming look (Cream) still warms skin by half.
+        if skin > 0, parameters.whiteBalance != .init(mired: 0, tint: 0) {
+            let keep = parameters.color.skinProtection * skin * (parameters.whiteBalance.mired > 0 ? 0.5 : 1)
+            c += (input * exposureGain - c) * keep
+        }
         c = Self.compressNegative(c)
 
         // Tone. Two mappings are blended:
@@ -62,31 +72,43 @@ public struct LookEngine: Sendable {
             toned = perChannel + (ratio - perChannel) * w
         }
 
-        return grade(toned)
+        return grade(toned, skin: skin)
+    }
+
+    /// How skin-like an OKLab colour is (0…1), by hue window and saturation.
+    ///
+    /// Gates on saturation (C/L), not chroma: dark skin and skin in shade have low chroma but
+    /// the same saturation. OKLab scales as the cube root, so C/L doesn't change with exposure.
+    /// Skin sits at C/L ≈ 0.03–0.13 (shaded or backlit skin at the low end); strongly saturated oranges and reds (signs, flowers,
+    /// lamps) are not skin and stay gradeable.
+    public static func skinWeight(_ lab: SIMD3<Double>) -> Double {
+        let lch = ColorMath.lch(fromLab: lab)
+        guard lch.x > 0.02 else { return 0 }
+        let sat = lch.y / lch.x
+        return plateauWindow(ColorMath.hueDelta(lch.z, skinHue), plateau: skinPlateau, width: skinWidth)
+            * ColorMath.smoothstep(0.01, 0.035, sat) * (1 - ColorMath.smoothstep(0.18, 0.3, sat))
     }
 
     /// Colour grading in OKLab on display-linear P3, then gamut mapping into P3.
-    func grade(_ rgb: RGB) -> RGB {
+    func grade(_ rgb: RGB, skin: Double) -> RGB {
         let color = parameters.color
         var lab = ColorMath.oklab(fromP3: rgb)
         let lightness = lab.x
-
-        // Skin weight from the pre-grade colour, so every grading step can respect it.
-        let pre = ColorMath.lch(fromLab: lab)
-        // Gate on saturation (C/L), not chroma: dark skin, and skin in a darker look, has low
-        // chroma but the same saturation, and must be protected just as much.
-        // Saturation (C/L) gates rather than chroma: dark skin, and skin in a darker look, has
-        // low chroma but the same saturation. Skin sits at C/L ≈ 0.04–0.13; strongly saturated
-        // oranges and reds (signs, flowers, lamps) are not skin and stay gradeable.
-        let sat = pre.y / max(pre.x, 0.02)
-        let skin = Self.plateauWindow(ColorMath.hueDelta(pre.z, Self.skinHue), plateau: Self.skinPlateau, width: Self.skinWidth)
-            * ColorMath.smoothstep(0.02, 0.05, sat) * (1 - ColorMath.smoothstep(0.18, 0.3, sat))
         let protect = 1 - color.skinProtection * skin
 
         // Split tone, weighted by lightness around the pivot; skin only gets a little of it.
         if shadowTint != .zero || highlightTint != .zero {
+            // Warm low-chroma colours (skin in deep shade, stubble, lips, wood) are below the skin
+            // saturation gate but turn purple under a cool shadow tint, so the shadow tint skips
+            // any warm hue that has a measurable colour; true greys still take it.
+            let preLCh = ColorMath.lch(fromLab: lab)
+            let warm = Self.plateauWindow(ColorMath.hueDelta(preLCh.z, Self.skinHue), plateau: Self.skinPlateau, width: Self.skinWidth)
+                * ColorMath.smoothstep(0.003, 0.012, preLCh.y)
+            // Looks that protect skin at all protect it fully from the shadow tint: a cool tint is
+            // several times the chroma of skin in shade, so even a fifth of it reads as bruising.
+            let shadowProtect = color.skinProtection > 0 ? 1 - ColorMath.smoothstep(0, 0.6, max(skin, warm)) : 1
             // Shadow tint fades out toward pure black so blacks stay clean, not coloured fog.
-            let ws = ColorMath.smoothstep(0.06, 0.25, lightness) * (1 - ColorMath.smoothstep(0.25, splitPivot, lightness)) * protect
+            let ws = ColorMath.smoothstep(0.06, 0.25, lightness) * (1 - ColorMath.smoothstep(0.25, splitPivot, lightness)) * shadowProtect
             let wh = ColorMath.smoothstep(splitPivot - 0.1, 0.95, lightness) * protect
             lab.y += ws * shadowTint.x + wh * highlightTint.x
             lab.z += ws * shadowTint.y + wh * highlightTint.y

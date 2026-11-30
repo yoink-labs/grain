@@ -49,3 +49,33 @@ struct EditorModelTests {
         #expect(!model.isEdited)
     }
 }
+
+/// Night chip gating (SPEC §7.3): real low-light metering with 2 s hysteresis.
+struct LowLightGateTests {
+    @Test func daylightNeverShowsTheChip() {
+        var gate = LowLightGate()
+        // Sunny: ISO 50, 1/2000 s, f/1.6 → EV ≈ 13.
+        let ev = SceneLight.ev100(iso: 50, exposureDuration: 1.0 / 2000, aperture: 1.6)
+        for t in stride(from: 0.0, through: 10, by: 0.5) { #expect(gate.update(ev: ev, at: t) == nil) }
+        #expect(!gate.isLowLight)
+    }
+
+    @Test func nightShowsAfterTwoSecondsAndHidesAfterTwoBright() {
+        var gate = LowLightGate()
+        // Night street: ISO 1600, 1/15 s, f/1.6 → EV ≈ 1.3.
+        let night = SceneLight.ev100(iso: 1600, exposureDuration: 1.0 / 15, aperture: 1.6)
+        #expect(gate.update(ev: night, at: 0) == nil)
+        #expect(gate.update(ev: night, at: 1.9) == nil)
+        #expect(gate.update(ev: night, at: 2.0) == true)
+        // Brief bright reading (someone's phone screen) doesn't hide it.
+        #expect(gate.update(ev: 9, at: 2.5) == nil)
+        #expect(gate.update(ev: night, at: 3) == nil)
+        #expect(gate.update(ev: 9, at: 4) == nil)
+        #expect(gate.update(ev: 9, at: 6) == false)
+    }
+
+    @Test func missingMeteringIsNotDark() {
+        var gate = LowLightGate()
+        for t in stride(from: 0.0, through: 5, by: 0.5) { #expect(gate.update(ev: nil, at: t) == nil) }
+    }
+}

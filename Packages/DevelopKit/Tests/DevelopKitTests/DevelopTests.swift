@@ -1,6 +1,6 @@
 import CoreImage
 import DevelopCore
-import DevelopKit
+@testable import DevelopKit
 import Foundation
 import Testing
 
@@ -88,5 +88,39 @@ struct EditSessionTests {
         let slow = try dev.stats(full)
         #expect(abs(fast.meanLuma - slow.meanLuma) < 0.01)
         #expect(abs(fast.meanLab.z - slow.meanLab.z) < 0.005)
+    }
+}
+
+@Suite("Shaped cube in Core Image")
+struct ShapedCubeTests {
+    /// The Core Image shaper (cube root + `CIColorCurves`) must land exactly on the cube
+    /// lattice the engine was baked on; otherwise every develop is subtly off-grid.
+    @Test("Lattice colours render to the engine's values")
+    func latticeMatchesEngine() throws {
+        let dev = Developer.shared
+        let params = LookRegistry.latest(.night).parameters
+        let n = 33
+        let cube = dev.cube(for: params, size: n)
+        let engine = LookEngine(params)
+        // Grid indices around skin and shadow levels, plus a highlight.
+        let points: [(Int, Int, Int)] = [(10, 9, 8), (14, 12, 11), (20, 20, 20), (25, 18, 12), (30, 29, 31)]
+        var pixels: [Float] = []
+        for (r, g, b) in points {
+            for i in [r, g, b] { pixels.append(Float(Shaper.decode(Double(i) / Double(n - 1)))) }
+            pixels.append(1)
+        }
+        let input = CIImage(bitmapData: pixels.withUnsafeBufferPointer { Data(buffer: $0) }, bytesPerRow: points.count * 16,
+                            size: CGSize(width: points.count, height: 1), format: .RGBAf, colorSpace: Developer.workingSpace)
+        let output = dev.applyCube(input, cube: cube, shaped: true)
+        var out = [Float](repeating: 0, count: points.count * 4)
+        dev.context.render(output, toBitmap: &out, rowBytes: points.count * 16, bounds: CGRect(x: 0, y: 0, width: points.count, height: 1),
+                           format: .RGBAf, colorSpace: Developer.workingSpace)
+        for (k, (r, g, b)) in points.enumerated() {
+            let scene = RGB(Shaper.decode(Double(r) / Double(n - 1)), Shaper.decode(Double(g) / Double(n - 1)), Shaper.decode(Double(b) / Double(n - 1)))
+            let want = engine.apply(scene)
+            for c in 0..<3 {
+                #expect(abs(Double(out[k * 4 + c]) - want[c]) < 0.004, "point \(k) channel \(c): \(out[k * 4 + c]) vs \(want[c])")
+            }
+        }
     }
 }

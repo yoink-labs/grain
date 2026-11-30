@@ -216,3 +216,108 @@ struct OptionRow<T: Hashable>: View {
         }
     }
 }
+
+/// Short-screen version of `AdjustPanel` (Duo outer display, small phones): one row of
+/// parameter chips and a single slider for the selected one, like the Photos editor.
+struct CompactAdjustPanel: View {
+    @Binding var adjustments: Adjustments
+    var sharpen: Binding<SharpenLevel>?
+    var noiseReduction: Binding<NoiseReductionLevel>?
+    @State private var selected: Parameter = .exposure
+
+    enum Parameter: String, CaseIterable, Identifiable {
+        case exposure, contrast, highlights, shadows, warmth, tint, saturation, split, grain, halation, fade, more
+        var id: Self { self }
+        var title: String { rawValue.capitalized }
+        var symbol: String {
+            switch self {
+            case .exposure: "plusminus.circle"
+            case .contrast: "circle.lefthalf.filled"
+            case .highlights: "sun.max"
+            case .shadows: "moon"
+            case .warmth: "thermometer.medium"
+            case .tint: "drop"
+            case .saturation: "paintpalette"
+            case .split: "circle.grid.cross"
+            case .grain: "circle.dotted"
+            case .halation: "sun.haze"
+            case .fade: "circle.bottomhalf.filled"
+            case .more: "ellipsis.circle"
+            }
+        }
+        var keyPath: WritableKeyPath<Adjustments, Double>? {
+            switch self {
+            case .exposure: \.exposure
+            case .contrast: \.contrast
+            case .highlights: \.highlights
+            case .shadows: \.shadows
+            case .warmth: \.warmth
+            case .tint: \.tint
+            case .saturation: \.saturation
+            case .split: \.split
+            case .grain: \.grain
+            case .halation: \.halation
+            case .fade: \.fade
+            case .more: nil
+            }
+        }
+        var range: ClosedRange<Double> { switch self { case .exposure: -2...2; case .fade: 0...1; default: -1...1 } }
+        var format: FineSlider.Format { self == .exposure ? .ev : .percent }
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(Parameter.allCases) { p in chip(p).id(p) }
+                    }
+                    .padding(.horizontal, 2)
+                }
+                .onChange(of: selected) { _, p in withAnimation { proxy.scrollTo(p, anchor: .center) } }
+            }
+            Group {
+                if let keyPath = selected.keyPath {
+                    FineSlider(title: selected.title, value: $adjustments[dynamicMember: keyPath], range: selected.range, format: selected.format)
+                } else {
+                    VStack(spacing: 10) {
+                        GrainSizePicker(size: $adjustments.grainSize)
+                        if let sharpen {
+                            OptionRow(title: "Sharpen", selection: sharpen, options: SharpenLevel.allCases) {
+                                switch $0 { case .low: "Low"; case .standard: "Standard"; case .high: "High" }
+                            }
+                        }
+                        if let noiseReduction {
+                            OptionRow(title: "Noise", selection: noiseReduction, options: NoiseReductionLevel.allCases) { $0.rawValue.capitalized }
+                        }
+                    }
+                }
+            }
+            .transition(.opacity)
+        }
+        .animation(.easeInOut(duration: 0.15), value: selected)
+    }
+
+    private func chip(_ p: Parameter) -> some View {
+        let isSelected = p == selected
+        let changed = p.keyPath.map { adjustments[keyPath: $0] != 0 } ?? false
+        return Button { selected = p } label: {
+            VStack(spacing: 4) {
+                Image(systemName: p.symbol).font(.system(size: 17))
+                    .frame(width: 40, height: 40)
+                    .background(isSelected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.white.opacity(0.08)), in: Circle())
+                    .foregroundStyle(isSelected ? .black : .white.opacity(0.85))
+                    .overlay(alignment: .topTrailing) {
+                        if changed && !isSelected { Circle().fill(Theme.accent).frame(width: 6, height: 6) }
+                    }
+                Text(p.title).font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? Theme.accent : Theme.secondaryText)
+            }
+            .frame(width: 58)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(p.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+

@@ -21,6 +21,7 @@ usage:
   look-render render  <in.dng> [--look cream|punch|night|neutral] [--size N] [--format jpeg|heif] [--quality Q] [--out FILE]
   look-render contact <dir|files…> [--out DIR] [--tile N] [--crops]
   look-render check   <dir|files…>
+  look-render patch   <in.dng> --at x,y[;x,y…]   (OKLCh of a 4% patch, Apple default vs each look; 0…1, top-left origin)
 """
 
 struct Args {
@@ -34,7 +35,7 @@ struct Args {
             let a = argv[i]
             if a.hasPrefix("--") {
                 let key = String(a.dropFirst(2))
-                if i + 1 < argv.count, !argv[i + 1].hasPrefix("--"), !["crops"].contains(key) {
+                if i + 1 < argv.count, !argv[i + 1].hasPrefix("--"), !["crops", "variants"].contains(key) {
                     options[key] = argv[i + 1]; i += 2; continue
                 }
                 flags.insert(key)
@@ -318,6 +319,8 @@ do {
     case "check": try check(args)
     case "probe": probe()
     case "sample": try sample(args)
+    case "patch": try patch(args)
+    case "trace": trace(args)
     default: print(usage); exit(2)
     }
 } catch {
@@ -377,6 +380,76 @@ func sample(_ args: Args) throws {
     }
     let (neutral, _) = try developer.develop(.rawFile(url), recipe: EditRecipe(look: .neutral), options: .screen(1200))
     show("neutral develop", mean(neutral))
+}
+
+/// Runs one colour through every look engine (no Core Image): `--lab L,a,b` is a colour as our
+/// neutral develop renders it (display-linear OKLab); it is inverted to scene-linear first.
+func trace(_ args: Args) {
+    let v = (args.options["lab"] ?? "0.32,0.016,0.018").split(separator: ",").compactMap { Double($0) }
+    let lin = ColorMath.p3(fromOKLab: SIMD3(v[0], v[1], v[2]))
+    let enc = RGB(ColorMath.encodeSRGB(lin.x), ColorMath.encodeSRGB(lin.y), ColorMath.encodeSRGB(lin.z))
+    var scene = DisplayToScene.neutralInverse.sceneLinear(fromEncoded: enc)
+    if let rgb = args.options["srgb"]?.split(separator: ",").compactMap({ Double($0) }), rgb.count == 3 {
+        scene = ColorMath.p3Linear(fromEncodedSRGB: RGB(rgb[0], rgb[1], rgb[2]) / 255)   // as the regression tests feed skin
+    }
+    print(String(format: "scene %.4f %.4f %.4f  skin %.2f", scene.x, scene.y, scene.z, LookEngine.skinWeight(ColorMath.oklab(fromP3: scene))))
+    for look in sheetLooks {
+        let out = LookEngine(LookRegistry.latest(look).parameters).apply(scene)
+        let lab = ColorMath.oklab(fromP3: out)
+        let lch = ColorMath.lch(fromLab: lab)
+        print(String(format: "  %-8@ L %.3f  C %.3f  h %5.1f", look.rawValue as NSString, lch.x, lch.y, lch.z))
+    }
+    if let name = args.options["look"], let id = LookID(rawValue: name) {
+        let base = LookRegistry.latest(id).parameters
+        var variants: [(String, LookParameters)] = []
+        var p = base; p.color.split = .none; variants.append(("no split", p))
+        p = base; p.whiteBalance = .init(mired: 0, tint: 0); variants.append(("no wb", p))
+        p = base; p.color.bands = []; variants.append(("no bands", p))
+        p = base; p.color.density = 0; variants.append(("no density", p))
+        p = base; p.tone = LookRegistry.latest(.neutral).parameters.tone; variants.append(("neutral tone", p))
+        p = base; p.color.saturation = 0; variants.append(("sat 0", p))
+        for (label, params) in variants {
+            let lch = ColorMath.lch(fromLab: ColorMath.oklab(fromP3: LookEngine(params).apply(scene)))
+            print(String(format: "  %-14@ L %.3f  C %.3f  h %5.1f", label as NSString, lch.x, lch.y, lch.z))
+        }
+    }
+}
+
+/// Samples small patches (faces, skies) in Apple's render and each look, for tuning.
+func patch(_ args: Args) throws {
+    guard let path = args.positional.first, let at = args.options["at"] else { print(usage); exit(2) }
+    let url = URL(fileURLWithPath: path)
+    let points = at.split(separator: ";").compactMap { p -> (Double, Double)? in
+        let v = p.split(separator: ",").compactMap { Double($0) }
+        return v.count == 2 ? (v[0], v[1]) : nil
+    }
+    var renders: [(String, CIImage)] = [("apple", try developer.appleDefault(.rawFile(url), maxDimension: 1200))]
+    for look in sheetLooks {
+        renders.append((look.rawValue, try developer.develop(.rawFile(url), recipe: recipe(look), options: .screen(1200)).0))
+    }
+    if args.flags.contains("variants"), let v = args.options["look"].flatMap(LookID.init(rawValue:)) {
+        var o = DevelopOptions.screen(1200); o.applyHalation = false; o.applyGrain = false; o.applySharpening = false
+        renders.append(("\(v.rawValue)-nofx", try developer.develop(.rawFile(url), recipe: recipe(v), options: o).0))
+        var r = recipe(v); r.noiseReduction = .low
+        renders.append(("\(v.rawValue)-nrlow", try developer.develop(.rawFile(url), recipe: r, options: .screen(1200)).0))
+        var c = DevelopOptions.screen(1200); c.cubeSize = 128
+        renders.append(("\(v.rawValue)-cube128", try developer.develop(.rawFile(url), recipe: recipe(v), options: c).0))
+    }
+    for (x, y) in points {
+        print(String(format: "patch %.2f,%.2f", x, y))
+        for (name, img) in renders {
+            let e = img.extent
+            let r = CGRect(x: e.minX + e.width * (x - 0.02), y: e.minY + e.height * (1 - y - 0.02), width: e.width * 0.04, height: e.height * 0.04)
+            let avg = img.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: r)])
+            var px = [Float](repeating: 0, count: 4)
+            developer.context.render(avg, toBitmap: &px, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                     format: .RGBAf, colorSpace: Developer.workingSpace)
+            let lab = ColorMath.oklab(fromP3: RGB(Double(px[0]), Double(px[1]), Double(px[2])))
+            let c = (lab.y * lab.y + lab.z * lab.z).squareRoot()
+            var h = atan2(lab.z, lab.y) * 180 / .pi; if h < 0 { h += 360 }
+            print(String(format: "  %-8@ L %.3f  C %.3f  h %5.1f   (a %+.3f b %+.3f)", name as NSString, lab.x, c, h, lab.y, lab.z))
+        }
+    }
 }
 
 /// Mean OKLab (a, b) difference between our neutral develop and Apple's decode, measured only

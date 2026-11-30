@@ -60,8 +60,43 @@ public struct PreviewFrame: @unchecked Sendable {
     /// Current exposure info for the Night suggestion and HUD.
     public var exposureDuration: Double?
     public var iso: Double?
-    public init(image: CIImage, timestamp: TimeInterval, exposureDuration: Double? = nil, iso: Double? = nil) {
+    /// Lens f-number, for scene brightness (`SceneLight`).
+    public var aperture: Double?
+    public init(image: CIImage, timestamp: TimeInterval, exposureDuration: Double? = nil, iso: Double? = nil,
+                aperture: Double? = nil) {
         self.image = image; self.timestamp = timestamp; self.exposureDuration = exposureDuration; self.iso = iso
+        self.aperture = aperture
+    }
+
+    /// Scene brightness from the camera's auto exposure (nil until it reports).
+    public var sceneEV100: Double? {
+        guard let iso, let exposureDuration else { return nil }
+        return SceneLight.ev100(iso: iso, exposureDuration: exposureDuration, aperture: aperture ?? SceneLight.typicalAperture)
+    }
+}
+
+/// Scene brightness for the Night suggestion (SPEC §4.1, §7.3).
+///
+/// Auto exposure normalises the preview, so frame pixels can't tell day from night; the
+/// exposure the camera chose can. EV at ISO 100 = log2(N² / t) − log2(ISO / 100).
+/// Rough scale: sunlight 15, overcast 12, bright interior 8, dim room 5–6, lit street at
+/// night 3–6 (cameras meter night scenes dark, so they read higher), candlelight 1–2.
+/// Thresholds are first guesses from fixture EXIF; tune on device (PLAN M3).
+public enum SceneLight {
+    public static let typicalAperture = 1.8
+    /// Show the Night chip at or below this…
+    public static let lowLightEV = 6.0
+    /// …and hide it again only once the scene is brighter than this (hysteresis).
+    public static let brightEV = 7.0
+
+    public static func ev100(iso: Double, exposureDuration: Double, aperture: Double) -> Double {
+        guard iso > 0, exposureDuration > 0, aperture > 0 else { return .infinity }
+        return log2(aperture * aperture / exposureDuration) - log2(iso / 100)
+    }
+
+    /// Next low-light state given the current one and a new reading.
+    public static func isLowLight(ev: Double, wasLowLight: Bool) -> Bool {
+        wasLowLight ? ev < brightEV : ev <= lowLightEV
     }
 }
 

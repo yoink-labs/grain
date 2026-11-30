@@ -55,21 +55,21 @@ No tab bar. The camera is the app; the gallery is a full-screen cover from the c
 
 ```
 ┌──────────────────────────────┐
-│ ⚡︎  ◷  4:3        ⚙︎          │  top bar (44pt), black
-│┌────────────────────────────┐│
-││                            ││
-││       live viewfinder      ││  aspect-masked (4:3 default),
-││   (selected look, live)    ││  full width, never letterboxed
-││                            ││  within the phone frame; masks
-││     ⊕ focus/exposure       ││  outside the aspect are black
-│└────────────────────────────┘│
+│ ⚡︎  ◷  4:3          ☰   ⚙︎     │  top bar over a soft gradient
+│                              │
+│   live viewfinder fills the  │  whole screen is camera: never a
+│   whole screen (selected     │  black bar
+│   look, live)                │
+│     ⊕ focus/exposure         │
 │    Cream   ·Punch·   Night    │  look strip, selected = cream accent
 │   .5   [1×]                   │  lens pills (tele if present)
 │  ▣          ◯          ⇄      │  last shot · shutter · lens/front
 └──────────────────────────────┘
 ```
 
-- **Viewfinder** fills the width; 4:3 by default. Other aspects mask the frame (black, 85% opaque, so you can still see context). 9:16 and 16:9 follow device orientation: holding the phone upright and choosing 16:9 gives a vertical 9:16 photo.
+- **The whole screen is camera.** When filling the screen crops the photo frame by at most 20% (Duo outer display at 4:3, 3:2 and 16:9 on phones), the viewfinder fills it edge to edge. Otherwise (4:3 or 1:1 on a tall phone) the true photo frame sits at full width and the rest of the screen shows a blurred, darkened copy of the live feed. Chrome floats on soft gradients, never on black bars, and never straddles an edge.
+- **Side rail.** When the screen reserves a side strip (the Duo outer display's status island and camera; a phone held sideways), every top-bar control, the lens pills and the flip button move into a vertical rail in that strip, starting below the island; the bottom keeps only looks, last shot and shutter.
+- **Viewfinder** 4:3 by default. 9:16 and 16:9 follow device orientation: holding the phone upright and choosing 16:9 gives a vertical 9:16 photo.
 - **Look strip**: three words, centred, the selected one in the accent colour with a small dot. Tap a word, or swipe left/right anywhere on the viewfinder. Each change shows a 0.6 s centred label ("Punch") and a light haptic. The preview changes look on the next frame.
 - **Shutter**: 72 pt ring. Press = capture. Press-and-hold does nothing in v1 (no video, no accidental burst). While a timer runs, the ring becomes a countdown; tap again to cancel.
 - **Last-shot thumbnail**: shows the developed thumbnail (quick develop) within 300 ms of capture, with a subtle "developing" shimmer until the full render is cached.
@@ -247,8 +247,8 @@ Sunny and nostalgic. Clearly a look, not a correction.
 | Brightness | stock-camera brightness (+0.75 EV rendering exposure over scene-linear) |
 | White balance | ~11 mired warmer than as-shot, a touch magenta, never green |
 | Black point | matte lift to ~13/255; contrast in the mids (slope 0.20) keeps it from reading as haze |
-| Highlights | long soft shoulder from +0.7 stops, peak ~245/255; clouds and whites turn cream (OKLab b up to 0.035, never yellow) |
-| Split tone | highlights cream (HSL ~50°), shadows soft teal (HSL ~195°); skin excluded from both |
+| Highlights | long soft shoulder from +0.7 stops, peak ~245/255; clouds and whites turn cream (OKLab b up to 0.035, never yellow), but a bright hazy sky stays off-white rather than beige |
+| Split tone | highlights cream (HSL ~50°, amount 0.02), shadows soft teal (HSL ~195°); skin excluded from both, warm colours in shade excluded from the teal |
 | Colour | greens nudged toward teal, lemon yellows warmed, blues held so skies stay blue under the warm tint; overall saturation −4; density 0.25 |
 | Texture | local contrast 0.10; grain 4 at ISO ≤ 100, +3 per stop; warm halation on bright highlights |
 
@@ -260,9 +260,9 @@ Vivid and crisp: bolder than the stock camera, never neon.
 |---|---|
 | Brightness | +0.7 EV rendering exposure |
 | White balance | as-shot, slight cool tint |
-| Black point | ~3/255, clean, with a soft toe so dark scenes don't crush |
+| Black point | ~3/255, clean; shadows open gently (shallower slope for 1.1 stops below mid-gray) so faces in shade against a bright sky aren't crushed |
 | Contrast | strongest of the three (slope 0.27 display units per stop) |
-| Highlights | shoulder from +0.6 stops, peak ~249/255 |
+| Highlights | shoulder from +0.6 stops, peak ~246/255; bright colours keep a little more saturation (hue preservation 0.3) so pale skin in sun isn't bleached |
 | Colour | saturation +28, reds +18, blues +20 and darker, greens +12, oranges −8 (no sunburn); density 0.45 so rich colours read deep, not neon |
 | Texture | local contrast 0.25, sharpening 0.6, no grain at base ISO, no halation |
 
@@ -276,14 +276,18 @@ Moody and clean.
 | White balance | ~8 mired cooler than as-shot |
 | Black point | ~2/255: deep, clean blacks; shadow detail held by the toe |
 | Highlights | strongest shoulder (from +0.5 stops): lamps roll off and keep their colour |
-| Colour | cool blue-teal shadows (HSL ~210°), warm lamp highlights (~42°), lamp ambers +10, sodium-green murk −25; skin fully protected; density 0.3 |
+| Colour | cool blue-teal shadows (HSL ~210°, amount 0.016), warm lamp highlights (~42°), lamp ambers +10, sodium-green murk −25; skin fully protected from the cool white balance and shadow tint, including skin in shade; density 0.3 |
 | Noise | stronger luminance NR from the RAW decoder, scaled by ISO |
 | Texture | local contrast 0.12; grain 4 at ISO ≤ 100, +3 per stop; warm halation on the brightest lights |
-| Suggestion | when the scene is dark (exposure duration ≥ 1/15 s or ISO ≥ 1600, held for 2 s), the Night chip (§4.1) fades in; it fades out after the scene stays bright for 2 s. One tap switches to Night, another goes back. Never switches automatically. Hidden while Night is already the chosen look unless it was picked from the chip. Can be turned off in Settings › Camera. |
+| Suggestion | when the scene meters as low light (scene EV₁₀₀ from the exposure auto-exposure chose, `log2(N²/t) − log2(ISO/100)`, at or below 6, held for 2 s), the Night chip (§4.1) fades in; it fades out after the scene stays above EV 7 for 2 s. Daylight (EV 10–15) never shows it. Thresholds are first guesses from fixture EXIF, to tune on device. One tap switches to Night, another goes back. Never switches automatically. Hidden while Night is already the chosen look unless it was picked from the chip. Can be turned off in Settings › Camera. |
 
 ### 7.4 Neutral (internal)
 
 A no-look develop (standard tone curve, no colour moves, no grain) used for Compare and as the regression baseline. Not shown in the look strip.
+
+### 7.5 Skin (all looks)
+
+Skin is detected once per pixel on the camera's own colour, before any look's white balance: OKLCh hue 34–86° at full weight (fading to zero 22° outside), saturation (C/L) from about 0.03 (skin in open shade) to 0.18. Looks keep the camera's white balance on skin (Cream still warms it by half), and the cool shadow tints skip skin and any warm colour with measurable chroma. Tuned on arul's iPhone Duo portraits in harsh sun and open shade (30 Nov).
 
 ## 8. Gallery
 
@@ -307,6 +311,8 @@ Top bar: back, info (EXIF, look + version, file sizes), favourite (heart, filter
 ### 8.3 Editor (non-destructive)
 
 - Look picker at the top (Cream / Punch / Night), live.
+- **Short screens** (under 760 pt tall, e.g. the Duo outer display): tools collapse to one row of parameter chips and a single slider (Photos-style); crop presets plus one row of straighten, rotate and flips. On the Duo outer display, Done / Undo / Redo / More / Cancel move into the side strip so the photo gets the height. The "Hold to compare" label is a dark pill on the photo.
+- All screens hide the status bar, so nothing collides with the Duo outer display's status island.
 - The same Tone / Color / Texture sliders as the camera's Adjust sheet, plus **Crop** (free, 4:3, 3:2, 1:1, 16:9, 9:16; straighten ±15°), **Rotate 90°**, **Flip horizontal / vertical**.
 - **Compare**: press-and-hold the photo to see the neutral develop; on wide layouts, a split view (Duo: across the fold).
 - **Undo / Redo** (unlimited within the session), **Revert to original** (look default at capture time).
@@ -378,7 +384,7 @@ The extension shares the camera and develop code with the app (shared package) a
 ## 12. Price, crash reporting and privacy
 
 - **Free.** No trial, no paywall, no in-app purchase, no subscription, no ads, no account. Every feature works for everyone, forever. No StoreKit code ships in v1.
-- **Crash and error reporting: Sentry** (Yoink Labs org, one project for this app, free plan). Errors and crashes only: no performance tracing, no profiling, no session replay, no screenshots or view hierarchy, no default PII (`sendDefaultPii = false`), no user id. App hangs are reported (they look like crashes to people).
+- **Crash and error reporting: Sentry** (Yoink Labs org, one project for this app, free plan). Errors and crashes only: no performance tracing, no profiling, no session replay, no screenshots or view hierarchy, no default PII (`sendDefaultPii = false`), no user id, no app-hang reports (to stay inside the free plan). Runs only in Release builds on a real device (TestFlight); never in Debug or the Simulator.
 - The DSN is injected at build time and is never committed; with an empty DSN the SDK is not started (local and CI builds without it work the same).
 - Breadcrumbs are kept to app events we write ourselves (look change, capture started/finished, develop failed, pose change), never file names, locations or photo contents.
 - **App Store privacy label**: Diagnostics → Crash Data and Other Diagnostic Data, not linked to the user, not used for tracking. Everything else: not collected. The privacy manifest declares the Sentry SDK and required-reason APIs.
