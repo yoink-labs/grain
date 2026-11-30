@@ -53,6 +53,7 @@ targets:
       properties:
         CFBundleDisplayName: $(APP_DISPLAY_NAME)
         CFBundleName: $(APP_DISPLAY_NAME)
+        CFBundleIconName: AppIcon
         AppDisplayName: $(APP_DISPLAY_NAME)
         SentryDSN: $(SENTRY_DSN)
         CFBundleShortVersionString: $(MARKETING_VERSION)
