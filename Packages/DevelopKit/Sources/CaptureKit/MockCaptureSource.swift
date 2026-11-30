@@ -24,6 +24,7 @@ public final class MockCaptureSource: CaptureSource {
     private let fixtures: [URL]
     private let frameRate: Double
     private let base: CIImage
+    private let reportedISO: Double
 
     public static let lenses = [
         CameraLens(id: "mock.ultra", position: .back, zoomFactor: 0.5, supportsRAW: true, supportsFlash: false),
@@ -32,8 +33,10 @@ public final class MockCaptureSource: CaptureSource {
     ]
 
     /// - Parameter fixtures: RAW files to "capture" (round-robin). Empty = generated chart only.
-    public init(fixtures: [URL], frameRate: Double = 30) {
+    /// - Parameter reportedISO: ISO reported with preview frames (≥ 1600 simulates low light).
+    public init(fixtures: [URL], frameRate: Double = 30, reportedISO: Double = 100) {
         self.fixtures = fixtures
+        self.reportedISO = reportedISO
         self.frameRate = frameRate
         let log = Logger(subsystem: "dev.yoinklabs.camera", category: "mock")
         var developed: CIImage?
@@ -143,7 +146,7 @@ public final class MockCaptureSource: CaptureSource {
                 .concatenating(CGAffineTransform(translationX: e.midX + dx, y: e.midY + dy)))
             .cropped(to: e)
         if bias != 0 { img = img.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: bias]) }
-        return PreviewFrame(image: img, timestamp: t, exposureDuration: 1.0 / 120, iso: 100)
+        return PreviewFrame(image: img, timestamp: t, exposureDuration: reportedISO >= 1600 ? 1.0 / 15 : 1.0 / 120, iso: reportedISO)
     }
 
     /// Procedural scene for when no fixture is available: gray ramp, colour patches, sky gradient.

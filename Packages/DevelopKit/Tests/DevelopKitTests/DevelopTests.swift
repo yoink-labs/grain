@@ -20,6 +20,7 @@ enum Fixtures {
 
     static var iphone: [URL] { all.filter { $0.lastPathComponent.hasPrefix("apple-") } }
     static var available: Bool { !all.isEmpty }
+    static func url(_ name: String) -> URL? { all.first { $0.lastPathComponent == name } }
 }
 
 @Suite("Develop pipeline", .enabled(if: Fixtures.available, "run scripts/fetch-fixtures.sh"))
@@ -70,5 +71,22 @@ struct DevelopTests {
         }
         #expect(try render(7) == render(7))
         #expect(try render(7) != render(8))
+    }
+}
+
+@Suite("Edit session", .enabled(if: Fixtures.available, "run scripts/fetch-fixtures.sh"))
+struct EditSessionTests {
+    @Test("Session render matches a full develop at the same size")
+    func sessionMatchesDevelop() throws {
+        guard let url = Fixtures.url("apple-iphone12pro-proraw-lake-sky.dng") else { return }
+        let dev = Developer.shared
+        let recipe = EditRecipe(look: .punch, grainSeed: 7)
+        let session = try dev.makeSession(.rawFile(url), recipe: recipe, maxDimension: 512)
+        let fast = try dev.stats(dev.render(session, recipe: recipe))
+        var opts = DevelopOptions.screen(512); opts.cubeSize = 33
+        let (full, _) = try dev.develop(.rawFile(url), recipe: recipe, options: opts)
+        let slow = try dev.stats(full)
+        #expect(abs(fast.meanLuma - slow.meanLuma) < 0.01)
+        #expect(abs(fast.meanLab.z - slow.meanLab.z) < 0.005)
     }
 }

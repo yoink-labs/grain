@@ -33,6 +33,10 @@ public struct StoredPhoto: Hashable, Sendable, Identifiable {
     public var id: UUID { meta.id }
     public var originalURL: URL { folder.appendingPathComponent(meta.originalFile) }
     public var isTrashed: Bool { meta.trashedAt != nil }
+
+    public init(meta: PhotoMeta, recipe: EditRecipe, folder: URL) {
+        self.meta = meta; self.recipe = recipe; self.folder = folder
+    }
 }
 
 public enum RetentionPolicy: String, Codable, CaseIterable, Sendable {
@@ -53,7 +57,7 @@ public actor PhotoStore {
     public static let trashDays = 30
     public static let retentionDays = 30
 
-    public let root: URL
+    public nonisolated let root: URL
     private let now: @Sendable () -> Date
     private var index: [UUID: StoredPhoto] = [:]
     private let fm = FileManager.default
@@ -156,7 +160,7 @@ public actor PhotoStore {
         index[id] = photo
     }
 
-    public func updateMeta(_ id: UUID, _ change: (inout PhotoMeta) -> Void) throws {
+    public func updateMeta(_ id: UUID, _ change: @Sendable (inout PhotoMeta) -> Void) throws {
         guard var photo = index[id] else { return }
         change(&photo.meta)
         try writeMeta(photo.meta, in: photo.folder)

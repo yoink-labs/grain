@@ -162,9 +162,14 @@ enum Geometry {
             if crop.straighten != 0 {
                 let r = CGFloat(crop.straighten * .pi / 180)
                 let c = CGPoint(x: e.midX, y: e.midY)
+                // Scale up just enough that the rotated image still covers the frame (no
+                // empty or smeared corners).
+                let cosA = abs(cos(r)), sinA = abs(sin(r))
+                let scale = max(cosA + (e.height / e.width) * sinA, cosA + (e.width / e.height) * sinA)
                 image = image.clampedToExtent()
                     .transformed(by: CGAffineTransform(translationX: -c.x, y: -c.y)
                         .concatenating(CGAffineTransform(rotationAngle: r))
+                        .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                         .concatenating(CGAffineTransform(translationX: c.x, y: c.y)))
                     .cropped(to: e)
             }

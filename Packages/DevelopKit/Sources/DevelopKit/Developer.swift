@@ -132,6 +132,67 @@ public final class Developer: Sendable {
         return scaleToFit(image, maxDimension: maxDimension)
     }
 
+    // MARK: Edit session
+
+    /// A decoded, screen-sized scene image kept in memory so the editor can re-render a recipe
+    /// in milliseconds (look, sliders, crop) without decoding the RAW again.
+    public final class EditSession: @unchecked Sendable {
+        public let info: SourceInfo
+        let scene: CIImage
+        let lookAlreadyApplied: Bool
+        public let noiseReduction: NoiseReductionLevel
+        init(info: SourceInfo, scene: CIImage, lookAlreadyApplied: Bool, noiseReduction: NoiseReductionLevel) {
+            self.info = info; self.scene = scene; self.lookAlreadyApplied = lookAlreadyApplied; self.noiseReduction = noiseReduction
+        }
+    }
+
+    /// Decodes `source` once at `maxDimension` (scene-linear) and caches the pixels.
+    public func makeSession(_ source: DevelopSource, recipe: EditRecipe, maxDimension: Int) throws -> EditSession {
+        let params = recipe.resolvedParameters
+        switch source {
+        case .processed(let url):
+            // Processed originals: the look is applied in display space, so keep the source as-is.
+            guard let raw = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else {
+                throw DevelopError.decodeFailed(url.lastPathComponent)
+            }
+            let info = SourceInfo(iso: nil, cameraModel: nil, nativeSize: raw.extent.size, decoderVersion: nil, isRAW: false)
+            let scaled = scaleToFit(raw, maxDimension: maxDimension)
+            return EditSession(info: info, scene: try materialise(scaled), lookAlreadyApplied: true, noiseReduction: recipe.noiseReduction)
+        case .rawFile, .rawData:
+            let probe = try decoder.inspect(source)
+            var settings = RAWDecoder.Settings()
+            let longest = max(probe.nativeSize.width, probe.nativeSize.height)
+            settings.scaleFactor = min(1, Double(maxDimension) / Double(longest))
+            settings.luminanceNoiseReduction = params.detail.noiseReduction(iso: probe.iso) * recipe.noiseReduction.multiplier
+            let (scene, info) = try decoder.decode(source, settings: settings)
+            return EditSession(info: info, scene: try materialise(scaleToFit(scene, maxDimension: maxDimension)),
+                               lookAlreadyApplied: false, noiseReduction: recipe.noiseReduction)
+        }
+    }
+
+    /// Renders `recipe` from a session (fast: cube + effects on cached pixels).
+    public func render(_ session: EditSession, recipe: EditRecipe, cubeSize: Int = 33) -> CIImage {
+        let params = recipe.resolvedParameters
+        var options = DevelopOptions.screen(Int(max(session.scene.extent.width, session.scene.extent.height)))
+        options.cubeSize = cubeSize
+        if session.lookAlreadyApplied {
+            let scene = applyCube(session.scene, cube: cube(for: params, size: cubeSize, displayDomain: .neutralInverse), shaped: false)
+            return finish(scene, recipe: recipe, params: params, options: options, lookAlreadyApplied: true, iso: nil)
+        }
+        return finish(session.scene, recipe: recipe, params: params, options: options, lookAlreadyApplied: false, iso: session.info.iso)
+    }
+
+    /// Renders a lazy image into memory (half-float, linear working space) so later renders reuse the pixels.
+    func materialise(_ image: CIImage) throws -> CIImage {
+        let r = image.extent.integral
+        let rowBytes = Int(r.width) * 8
+        var data = Data(count: rowBytes * Int(r.height))
+        data.withUnsafeMutableBytes { buf in
+            context.render(image, toBitmap: buf.baseAddress!, rowBytes: rowBytes, bounds: r, format: .RGBAh, colorSpace: Developer.workingSpace)
+        }
+        return CIImage(bitmapData: data, bytesPerRow: rowBytes, size: r.size, format: .RGBAh, colorSpace: Developer.workingSpace)
+    }
+
     // MARK: Preview look
 
     /// Applies a look to a display-referred frame (camera preview, processed capture) through a
