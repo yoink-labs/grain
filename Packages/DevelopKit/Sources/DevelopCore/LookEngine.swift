@@ -78,7 +78,7 @@ public struct LookEngine: Sendable {
         if shadowTint != .zero || highlightTint != .zero {
             // Shadow tint fades out toward pure black so blacks stay clean, not coloured fog.
             let ws = ColorMath.smoothstep(0.06, 0.25, lightness) * (1 - ColorMath.smoothstep(0.25, splitPivot, lightness)) * protect
-            let wh = ColorMath.smoothstep(splitPivot - 0.1, 0.95, lightness) * (1 - 0.5 * color.skinProtection * skin)
+            let wh = ColorMath.smoothstep(splitPivot - 0.1, 0.95, lightness) * protect
             lab.y += ws * shadowTint.x + wh * highlightTint.x
             lab.z += ws * shadowTint.y + wh * highlightTint.y
         }

@@ -92,8 +92,13 @@ enum Effects {
             // A Gaussian blur of white noise reduces σ by ≈ 1 / (2√π σ).
             stdScale *= 2 * Double.pi.squareRoot() * max(sigma, 0.5)
         }
-        // Encoded-space standard deviation at mid-tones.
-        let strength = amount * 0.0007 * stdScale
+        // Encoded-space standard deviation at mid-tones. Below the reference size (screen
+        // previews, thumbnails) grain is what a downscaled full-size photo would show: the
+        // downscale box (σ ≈ 0.29 / k reference pixels) averages grain of size σ0 away.
+        let sigma0 = 0.55 + 1.6 * size
+        let visible = { (k: Double) in sigma0 / (sigma0 * sigma0 + pow(0.29 / k, 2)).squareRoot() }
+        let downscale = k < 1 ? visible(k) / visible(1) : 1
+        let strength = amount * 0.0007 * stdScale * downscale
         noise = noise.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: strength, y: 0, z: 0, w: 0),
             "inputGVector": CIVector(x: 0, y: strength, z: 0, w: 0),

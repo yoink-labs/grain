@@ -242,13 +242,13 @@ All looks share one pipeline (ARCHITECTURE §4): scene-linear RAW → (halation)
 
 | Property | Target |
 |---|---|
-| White balance | +300 K warmer than as-shot, tint 0 to a touch magenta, never green |
-| Black point | lifted to ~11/255 (milky, not foggy) |
+| White balance | ~7 mired warmer than as-shot (≈ +250 K at daylight), a touch magenta, never green |
+| Black point | gently lifted to ~6/255 (soft, never foggy, even in very dark frames) |
 | Mid-tones | soft S, slightly lower contrast than a straight render |
 | Highlights | long, gentle shoulder from ~80% input; peak ~243/255 so clouds roll off |
-| Split tone | shadows teal (HSL hue ~195°, small), highlights cream (HSL hue ~44°, small); balance toward highlights; never yellow-green skies |
-| Colour | greens shifted toward teal; blues muted ~15%; skin/orange protected with a slight luminance lift; overall saturation about −10 (vibrance-style) |
-| Texture | fine, light grain (amount ~22, fine); subtle warm halation on speculars only |
+| Split tone | highlights cream (HSL hue ~55°), shadows a whisper of blue (HSL ~215°, very small); balance toward highlights; skin is excluded from both; never yellow-green skies |
+| Colour | greens shifted ~12° toward yellow-green (not teal); yellows softened; blues muted ~8%; skin/orange protected with a slight luminance lift; overall saturation about −3 (vibrance-style) |
+| Texture | grain scales with ISO: almost none in daylight (8 at ISO ≤ 100, +5 per stop above); subtle warm halation on speculars only |
 | Sharpening | standard output sharpening |
 | Guard rails | mid-gray stays neutral within ΔC < 0.012 (OKLab); highlight "cream" chroma capped so it never reads as yellow; skin hue shift < 6° |
 
@@ -257,11 +257,11 @@ All looks share one pipeline (ARCHITECTURE §4): scene-linear RAW → (halation)
 | Property | Target |
 |---|---|
 | White balance | as-shot, slight cool tint (−5); never warmer than as-shot +100 K |
-| Black point | ~6/255, cleaner shadows |
-| Contrast | more S than Cream |
-| Highlights | gentle shoulder, peak ~248/255 |
-| Colour | reds +20 sat; oranges −5 sat (no sunburn); blues +12 sat and a little darker; greens slightly richer than Cream; overall sat +5 (still not phone-HDR) |
-| Texture | finer, lighter grain (~16); halation off by default |
+| Black point | ~5/255, clean shadows that fall off gradually (soft toe) instead of crushing |
+| Contrast | clearly more mid-tone contrast than Cream (slope 0.245 vs 0.205 display units per stop) |
+| Highlights | shoulder from +0.7 stops so the extra contrast never clips more than neutral, peak ~249/255 |
+| Colour | reds +15 sat; oranges −8 sat (no sunburn); blues +12 sat and a little darker; greens +6; overall sat +10 (still not phone-HDR) |
+| Texture | finest, lightest grain (4 at ISO ≤ 100, +4 per stop); halation off |
 
 ### 7.3 Night (clean low light)
 
@@ -269,11 +269,11 @@ All looks share one pipeline (ARCHITECTURE §4): scene-linear RAW → (halation)
 |---|---|
 | White balance | as-shot, slightly cool (−200 K); small green tint only if lamps go magenta |
 | Exposure | keep night as night: mid-gray maps a little lower than daylight looks |
-| Black point | ~7/255; shadow toe lifted for detail without fog |
+| Black point | ~3/255: deep, clean blacks; shadow detail held by the toe, no fog |
 | Highlights | strongest shoulder (lamps roll off and keep their colour instead of clipping to white), highlight recovery on |
 | Colour | quiet split (shadows HSL ~205°, highlights ~45°, both very low); saturation −5; no teal-and-orange |
 | Noise | stronger luminance NR from the RAW decoder (scaled by ISO), mild chroma NR |
-| Texture | a bit more grain (~30) to mask digital noise; small warm halation on the brightest lights |
+| Texture | grain grows with ISO (10 at ISO ≤ 100, +4 per stop, ≈ 30 at ISO 3200) so noise reads as texture; small warm halation on the brightest lights |
 | Suggestion | when the scene is dark (exposure duration ≥ 1/15 s or ISO ≥ 1600, held for 2 s), the Night chip (§4.1) fades in; it fades out after the scene stays bright for 2 s. One tap switches to Night, another goes back. Never switches automatically. Hidden while Night is already the chosen look unless it was picked from the chip. Can be turned off in Settings › Camera. |
 
 ### 7.4 Neutral (internal)

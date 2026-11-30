@@ -121,8 +121,11 @@ public struct WhiteBalanceShift: Codable, Hashable, Sendable {
 }
 
 public struct Texture: Codable, Hashable, Sendable {
-    /// 0…100, editor-style grain amount.
+    /// 0…100, editor-style grain amount at ISO 100 and below.
     public var grainAmount: Double
+    /// Extra grain per doubling of ISO above 100 (clean daylight files get almost none,
+    /// noisy night files get enough to turn digital noise into texture).
+    public var grainPerStop: Double
     /// Grain size 0…1 (0 = finest).
     public var grainSize: Double
     /// 0…100 halation strength.
@@ -130,9 +133,15 @@ public struct Texture: Codable, Hashable, Sendable {
     /// Scene-linear level above which halation starts.
     public var halationThreshold: Double
 
-    public init(grainAmount: Double, grainSize: Double, halationAmount: Double, halationThreshold: Double) {
-        self.grainAmount = grainAmount; self.grainSize = grainSize
+    public init(grainAmount: Double, grainPerStop: Double = 0, grainSize: Double, halationAmount: Double, halationThreshold: Double) {
+        self.grainAmount = grainAmount; self.grainPerStop = grainPerStop; self.grainSize = grainSize
         self.halationAmount = halationAmount; self.halationThreshold = halationThreshold
+    }
+
+    /// Grain amount for a capture at `iso` (nil = unknown, treated as ISO 100).
+    public func grain(iso: Double?) -> Double {
+        let stops = max(0, log2(max(iso ?? 100, 25) / 100))
+        return min(100, max(0, grainAmount + grainPerStop * stops))
     }
 }
 

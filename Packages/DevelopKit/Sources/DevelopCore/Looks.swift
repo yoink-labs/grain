@@ -67,60 +67,62 @@ public enum LookRegistry {
     )
 
     // MARK: - cream@1 (default daylight)
-    // Warm cream highlights, teal shadows and greens, milky blacks, muted saturation,
-    // gentle roll-off, fine grain, protected skin. Must never read as yellow.
+    // Warm cream highlights, yellow-green foliage, gently lifted (not milky) blacks, soft
+    // saturation, long roll-off, protected skin. Warm but never yellow: whites stay neutral.
 
     static let cream1 = LookParameters(
         exposure: 0,
-        whiteBalance: .init(mired: 9, tint: 0.8),
-        tone: .init(mid: 0.47, slope: 0.195, black: 0.043, white: 0.975, toe: 1.5, shoulder: 1.9, huePreservation: 0.45, shoulderStart: 0.8, toeStart: 0.7, shadowSlope: 0.15),
+        whiteBalance: .init(mired: 7, tint: 0.5),
+        tone: .init(mid: 0.465, slope: 0.205, black: 0.022, white: 0.975, toe: 1.7, shoulder: 1.9, huePreservation: 0.45, shoulderStart: 0.8, toeStart: 0.8, shadowSlope: 0.165),
         color: .init(
-            saturation: -0.10,
+            saturation: -0.03,
             skinProtection: 0.85,
             skinLightness: 0.012,
-            split: .init(shadowHue: 205, shadowAmount: 0.012, highlightHue: 44, highlightAmount: 0.013, balance: -0.1),
+            split: .init(shadowHue: 215, shadowAmount: 0.003, highlightHue: 55, highlightAmount: 0.014, balance: -0.25),
             bands: [
-                HueBand(hue: 135, width: 45, saturation: -0.08, hueShift: 12, lightness: -0.01),   // greens → teal
-                HueBand(hue: 102, width: 28, saturation: -0.10, hueShift: -4),                     // yellows: less, toward orange
-                HueBand(hue: 255, width: 40, saturation: -0.15),                                   // blues muted
+                HueBand(hue: 135, width: 45, saturation: -0.02, hueShift: -12),                    // greens → yellow-green
+                HueBand(hue: 102, width: 28, saturation: -0.06, hueShift: -3),                     // yellows: softer, toward orange
+                HueBand(hue: 255, width: 40, saturation: -0.08),                                   // blues a little quieter
             ]
         ),
-        texture: .init(grainAmount: 22, grainSize: 0.25, halationAmount: 14, halationThreshold: 3.0),
+        texture: .init(grainAmount: 8, grainPerStop: 5, grainSize: 0.25, halationAmount: 14, halationThreshold: 3.0),
         detail: .init(sharpen: 0.5, noiseReductionBase: 0.05, noiseReductionPerStop: 0.08),
         meteringBias: 0
     )
 
     // MARK: - punch@1 (rich daylight)
-    // Deeper blues and reds, cleaner shadows, more contrast; still not phone-HDR.
+    // More mid-tone contrast and colour, deep blues and reds, shadows that fall off
+    // gradually instead of crushing; still not phone-HDR.
 
     static let punch1 = LookParameters(
         exposure: 0,
         whiteBalance: .init(mired: 0, tint: -1.0),
-        tone: .init(mid: 0.465, slope: 0.22, black: 0.024, white: 0.975, toe: 2.0, shoulder: 2.2, huePreservation: 0.5, shoulderStart: 1.0, toeStart: 0.9, shadowSlope: 0.175),
+        tone: .init(mid: 0.465, slope: 0.245, black: 0.02, white: 0.975, toe: 1.6, shoulder: 2.0, huePreservation: 0.55, shoulderStart: 0.7, toeStart: 0.9, shadowSlope: 0.175),
         color: .init(
-            saturation: 0.05,
+            saturation: 0.10,
             skinProtection: 0.8,
             skinLightness: 0,
             split: .init(shadowHue: 205, shadowAmount: 0.004, highlightHue: 40, highlightAmount: 0.003, balance: 0),
             bands: [
-                HueBand(hue: 25, width: 30, saturation: 0.20),                       // reds richer
-                HueBand(hue: 55, width: 20, saturation: -0.05),                      // oranges: no sunburn
+                HueBand(hue: 25, width: 30, saturation: 0.15),                       // reds richer
+                HueBand(hue: 55, width: 20, saturation: -0.08),                      // oranges: no sunburn
                 HueBand(hue: 255, width: 40, saturation: 0.12, lightness: -0.03),    // blues deeper
-                HueBand(hue: 140, width: 45, saturation: 0.05, hueShift: 3),         // greens a touch richer
+                HueBand(hue: 140, width: 45, saturation: 0.06, hueShift: 3),         // greens a touch richer
             ]
         ),
-        texture: .init(grainAmount: 16, grainSize: 0.15, halationAmount: 0, halationThreshold: 3.5),
+        texture: .init(grainAmount: 4, grainPerStop: 4, grainSize: 0.15, halationAmount: 0, halationThreshold: 3.5),
         detail: .init(sharpen: 0.55, noiseReductionBase: 0.04, noiseReductionPerStop: 0.08),
         meteringBias: 0
     )
 
     // MARK: - night@1 (clean low light)
-    // Keeps night as night, holds shadow detail, lamps roll off and keep their colour.
+    // Keeps night as night: deep clean blacks, shadow detail held, lamps roll off and
+    // keep their colour. Grain grows with ISO so noise reads as texture.
 
     static let night1 = LookParameters(
         exposure: -0.1,
         whiteBalance: .init(mired: -6, tint: 0),
-        tone: .init(mid: 0.43, slope: 0.18, black: 0.027, white: 0.95, toe: 1.3, shoulder: 1.4, huePreservation: 0.65, shoulderStart: 0.5, toeStart: 0.8, shadowSlope: 0.14),
+        tone: .init(mid: 0.43, slope: 0.2, black: 0.012, white: 0.95, toe: 1.6, shoulder: 1.4, huePreservation: 0.65, shoulderStart: 0.5, toeStart: 0.9, shadowSlope: 0.16),
         color: .init(
             saturation: -0.05,
             skinProtection: 0.75,
@@ -128,7 +130,7 @@ public enum LookRegistry {
             split: .init(shadowHue: 205, shadowAmount: 0.006, highlightHue: 45, highlightAmount: 0.008, balance: 0.3),
             bands: []
         ),
-        texture: .init(grainAmount: 30, grainSize: 0.3, halationAmount: 20, halationThreshold: 2.0),
+        texture: .init(grainAmount: 10, grainPerStop: 4, grainSize: 0.3, halationAmount: 20, halationThreshold: 2.0),
         detail: .init(sharpen: 0.45, noiseReductionBase: 0.25, noiseReductionPerStop: 0.12),
         meteringBias: -0.3
     )

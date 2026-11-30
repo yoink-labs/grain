@@ -83,14 +83,14 @@ public final class Developer: Sendable {
             scene = applyCube(img, cube: cube(for: params, size: options.cubeSize, displayDomain: .neutralInverse), shaped: false)
             info = SourceInfo(iso: nil, cameraModel: nil, nativeSize: img.extent.size, decoderVersion: nil, isRAW: false)
             scene = scaleToFit(scene, maxDimension: options.maxDimension)
-            return (finish(scene, recipe: recipe, params: params, options: options, lookAlreadyApplied: true), info)
+            return (finish(scene, recipe: recipe, params: params, options: options, lookAlreadyApplied: true, iso: nil), info)
         }
 
         scene = scaleToFit(scene, maxDimension: options.maxDimension)
-        return (finish(scene, recipe: recipe, params: params, options: options, lookAlreadyApplied: false), info)
+        return (finish(scene, recipe: recipe, params: params, options: options, lookAlreadyApplied: false, iso: info.iso), info)
     }
 
-    func finish(_ sceneIn: CIImage, recipe: EditRecipe, params: LookParameters, options: DevelopOptions, lookAlreadyApplied: Bool) -> CIImage {
+    func finish(_ sceneIn: CIImage, recipe: EditRecipe, params: LookParameters, options: DevelopOptions, lookAlreadyApplied: Bool, iso: Double?) -> CIImage {
         var image = sceneIn
         let shortEdge = Double(min(image.extent.width, image.extent.height))
 
@@ -108,8 +108,9 @@ public final class Developer: Sendable {
         if options.applySharpening {
             image = Effects.sharpen(image, amount: params.detail.sharpen * recipe.sharpen.multiplier, shortEdge: shortEdge)
         }
-        if options.applyGrain, params.texture.grainAmount > 0 {
-            image = Effects.grain(image, amount: params.texture.grainAmount, size: params.texture.grainSize,
+        let grainAmount = params.texture.grain(iso: iso)
+        if options.applyGrain, grainAmount > 0 {
+            image = Effects.grain(image, amount: grainAmount, size: params.texture.grainSize,
                                   seed: recipe.grainSeed, shortEdge: shortEdge)
         }
         image = image.applyingFilter("CISRGBToneCurveToLinear")

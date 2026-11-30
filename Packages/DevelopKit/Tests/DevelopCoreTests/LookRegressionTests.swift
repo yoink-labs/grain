@@ -89,9 +89,9 @@ struct LookRegressionTests {
         func blackOut(_ id: LookID) -> Double {
             ColorMath.encodeSRGB(LookEngine(LookRegistry.latest(id).parameters).apply(RGB(repeating: 0)).max()) * 255
         }
-        #expect((8...16).contains(blackOut(.cream)), "cream black \(blackOut(.cream))")
-        #expect((3...11).contains(blackOut(.punch)), "punch black \(blackOut(.punch))")
-        #expect((4...11).contains(blackOut(.night)), "night black \(blackOut(.night))")
+        #expect((5...10).contains(blackOut(.cream)), "cream black \(blackOut(.cream))")
+        #expect((3...8).contains(blackOut(.punch)), "punch black \(blackOut(.punch))")
+        #expect((2...6).contains(blackOut(.night)), "night black \(blackOut(.night))")
     }
 
     @Test("Output always lands in gamut", arguments: looks)
