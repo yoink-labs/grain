@@ -49,5 +49,10 @@ struct RecipeTests {
     }
 
     /// key → first 8 bytes of SHA-256 of the sorted-keys JSON of the parameters.
-    static let pins: [String: String] = [:]
+    static let pins: [String: String] = [
+        "neutral@1": "70968ce634cb6dbb",
+        "cream@1": "fb88eda046bd3454",
+        "punch@1": "2cd4196e14779ea9",
+        "night@1": "1a6a605986300582",
+    ]
 }

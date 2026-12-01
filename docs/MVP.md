@@ -46,6 +46,8 @@ We are not trying to be Halide (full manual), No Fusion (recipe shop), or the tw
 
 Implement ourselves from scene-linear RAW (tone, color, texture). Do not ship LUTs or names from Kodak, Fuji, CineStill, Yedlin, or Chromagraph. Do not drop CC BY-SA HaldCLUTs or GPL Filmulator code into the binary. Cream is in the family of the Duo samples (warm cream highlights, teal-leaning shadows and greens, milky blacks, muted sat, soft rolloff, fine grain, good skin) but is our own grade. Parameters below are starting targets; tune on real iPhone RAW.
 
+> Superseded for the shipped looks by SPEC §7 (v2, Dec 2026): all three are now muted and cinematic (Punch gets its drama from contrast and density, not saturation). The targets below are the v1 starting point.
+
 ### Cream (default daylight)
 
 For people, skies, and everyday color.

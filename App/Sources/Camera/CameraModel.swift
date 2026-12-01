@@ -88,7 +88,7 @@ final class CameraModel {
     var flash: FlashMode = .off
     var timer: TimerSetting = .off
     var burst: BurstSetting = .off
-    var aspect: AspectRatio = .fourThree
+    var aspect: AspectRatio = .full
     var exposureBias: Double = 0
     var showGrid: Bool {
         get { settings.showGrid }
@@ -251,10 +251,23 @@ final class CameraModel {
         await source.stop()
     }
 
-    /// The viewfinder's interface orientation (preview frames are rotated to it).
+    /// The viewfinder's interface orientation (the mock picks a fixture to match).
     func setInterfaceOrientation(_ orientation: ViewfinderOrientation) {
         Task { await source.setInterfaceOrientation(orientation) }
     }
+
+    /// The viewfinder's layer entered or left a window: preview frames are rotated for its
+    /// screen. Reports are chained so they reach the camera in order (full screen ↔ tripod
+    /// swaps two viewfinders at once).
+    func setViewfinderLayer(_ layer: CALayer, inWindow: Bool) {
+        let ref = ViewfinderLayer(layer, inWindow: inWindow)
+        let previous = viewfinderLayerReport
+        viewfinderLayerReport = Task { [source] in
+            await previous?.value
+            await source.setViewfinderLayer(ref)
+        }
+    }
+    @ObservationIgnored private var viewfinderLayerReport: Task<Void, Never>?
 
     /// Every 2 s: reports the viewfinder watchdog's recoveries (a stalled preview) to Sentry,
     /// the first one per launch as an event, so a blank viewfinder in the field leaves a trace.
@@ -431,7 +444,7 @@ final class CameraModel {
             // frame (centred, so the front camera's mirroring doesn't move it).
             let crop = viewfinderCrop
             do {
-                let photo = try await source.capture(CaptureRequest(recipe: recipe, burstID: burstID, aspect: aspect))
+                let photo = try await source.capture(CaptureRequest(recipe: recipe, burstID: burstID))
                 flashOverlay = false
                 var saved = recipe
                 saved.crop = crop?.rotated(quarterTurns: photo.quarterTurnsFromPreview)

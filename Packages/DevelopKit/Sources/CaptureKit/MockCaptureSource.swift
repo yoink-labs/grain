@@ -190,6 +190,7 @@ public final class MockCaptureSource: CaptureSource {
 
     // MARK: Frames
 
+    /// Fixtures are already upright.
     public func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async {
         guard followsOrientation, !fixtures.isEmpty else { return }
         let wantsPortrait = orientation == .portrait || orientation == .portraitUpsideDown
