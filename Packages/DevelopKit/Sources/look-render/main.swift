@@ -209,12 +209,13 @@ func compare(_ args: Args) throws {
         if let apple = try? developer.appleDefault(.rawFile(file), maxDimension: tile) {
             tiles.append((try developer.cgImage(apple), "iPhone default (Apple processing)", "benchmark"))
         } else {
-            tiles.append((try developer.cgImage(neutral), "Our neutral develop", ""))
+            // Keeps the two-column grid aligned: before | after on every look row.
+            tiles.append((try developer.cgImage(neutral), "Apple render unavailable", "our neutral"))
         }
         tiles.append((try developer.cgImage(neutral), "Our neutral develop", "no look"))
-        for look in LookID.userFacing {
+        for look in LookID.userFacing where LookRegistry.latest(look).version > 1 {
             let latest = LookRegistry.latest(look).version
-            for version in [max(1, latest - 1), latest] {
+            for version in [latest - 1, latest] {
                 let r = EditRecipe(look: look, lookVersion: version, grainSeed: 1234)
                 let (img, _) = try developer.develop(.rawFile(file), recipe: r, options: opts)
                 let s = try developer.stats(img)
@@ -226,6 +227,16 @@ func compare(_ args: Args) throws {
             try write(cg, to: outDir.appendingPathComponent("\(name).jpg"), quality: 0.82)
         }
         print("✓ \(name)")
+    }
+}
+
+/// How far a look's mean luma may sit from the neutral develop's (`check`).
+func lumaTolerance(_ look: LookID, neutralLuma: Double) -> Double {
+    let brightFrame = 0.7          // neutral mean luma above this: usually clipping
+    let bright = neutralLuma > brightFrame
+    switch look {
+    case .night: return bright ? 0.15 : 0.12
+    default: return bright ? 0.12 : 0.08
     }
 }
 
@@ -304,9 +315,7 @@ func check(_ args: Args) throws {
                 // Looks may shade exposure a little, never by a lot. On very bright frames (the
                 // neutral develop above 0.7 mean luma, usually clipping) every look's soft shoulder
                 // deliberately holds highlights down, and Night's always does (lamps).
-                let bright = n.meanLuma > 0.7
-                let lumaTolerance = look == .night ? (bright ? 0.15 : 0.12) : (bright ? 0.12 : 0.08)
-                if abs(s.meanLuma - n.meanLuma) > lumaTolerance {
+                if abs(s.meanLuma - n.meanLuma) > lumaTolerance(look, neutralLuma: n.meanLuma) {
                     problems.append(String(format: "%@ mean luma %.3f vs neutral %.3f", look.rawValue, s.meanLuma, n.meanLuma))
                 }
                 // Whole-frame cast: Cream is meant to be warm, Night cool; nothing may go green or

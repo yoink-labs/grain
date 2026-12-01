@@ -65,6 +65,8 @@ public protocol CaptureSource: AnyObject, Sendable {
     func setExposureBias(_ ev: Float) async
     var previewFrames: AsyncStream<PreviewFrame> { get }          // display-referred frames + metadata
     func capture(_ request: CaptureRequest) async throws -> CapturedPhoto  // DNG/HEIF data + metadata
+    func setViewfinderLayer(_ layer: ViewfinderLayer) async      // real camera: rotates preview for that layer's screen
+    func setInterfaceOrientation(_ o: ViewfinderOrientation) async // mock: picks a matching fixture
 }
 ```
 
@@ -88,7 +90,7 @@ actor CameraController {
 - Interruption/runtime-error notifications are observed and turned into `CameraState` changes published to the `@MainActor @Observable CameraModel` the UI binds to.
 - Lens switching = swapping physical device inputs inside `beginConfiguration/commitConfiguration` (RAW is per physical device; virtual multi-cam devices are not used for RAW).
 - RAW format: first Bayer type from `availableRawPhotoPixelFormatTypes` filtered with `AVCapturePhotoOutput.isBayerRAWPixelFormat`. If empty for the active lens → processed fallback (HEVC, `.speed`).
-- Rotation: `AVCaptureDeviceRotationCoordinator` per active device; preview and capture angles applied explicitly.
+- Rotation: `AVCaptureDeviceRotationCoordinator` per active device, built with the viewfinder's layer (reported from `didMoveToWindow`, so it's rebuilt on fold/unfold). Capture uses the horizon-level capture angle; preview uses the horizon-level *preview* angle for that layer, which accounts for the screen it's on (the Duo's inner display runs a quarter turn from the phone).
 - Duo (iOS 27.1): `AVCaptureDeviceDirectionCoordinator` per display view (main thread), mapping to Sendable `AVCaptureDeviceDescriptor`s passed into the actor to choose a device and mirroring.
 - Camera Control: `AVCaptureIndexPicker` (look) + `AVCaptureSlider` (EV) + `AVCaptureSystemZoomSlider` added via `session.addControl` where `supportsControls`. Hardware shutter via `AVCaptureEventInteraction` on the camera view.
 

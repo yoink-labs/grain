@@ -27,7 +27,7 @@ public struct LookDefinition: Hashable, Sendable {
 }
 
 /// Every published look version. Versions are append-only: once a version ships,
-/// its parameters never change (pinned by `LookRegistryTests`), so old photos
+/// its parameters never change (pinned by `RecipeTests`), so old photos
 /// always develop the same way. To tune a look, add a new version.
 public enum LookRegistry {
     public static let all: [LookDefinition] = [

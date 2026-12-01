@@ -110,9 +110,8 @@ public enum SceneLight {
 public struct CaptureRequest: Sendable {
     public var recipe: EditRecipe
     public var burstID: UUID?
-    public var aspect: AspectRatio
-    public init(recipe: EditRecipe, burstID: UUID? = nil, aspect: AspectRatio = .full) {
-        self.recipe = recipe; self.burstID = burstID; self.aspect = aspect
+    public init(recipe: EditRecipe, burstID: UUID? = nil) {
+        self.recipe = recipe; self.burstID = burstID
     }
 }
 
@@ -144,12 +143,15 @@ public enum ViewfinderOrientation: String, Sendable {
     case portrait, portraitUpsideDown, landscapeLeft, landscapeRight
 }
 
-/// The layer the viewfinder draws into. The real camera rotates preview frames for whichever
-/// screen that layer is on (`AVCaptureDevice.RotationCoordinator`), so they're upright on the
-/// iPhone Duo's inner display too, where the interface orientation isn't the phone's.
+/// The layer the viewfinder draws into, reported each time it enters or leaves a window. The
+/// real camera rotates preview frames for whichever screen that layer is on
+/// (`AVCaptureDevice.RotationCoordinator`), so they're upright on the iPhone Duo's inner display
+/// too, where the interface orientation isn't the phone's.
 public struct ViewfinderLayer: @unchecked Sendable {
     public weak var layer: CALayer?
-    public init(_ layer: CALayer?) { self.layer = layer }
+    /// False when the layer just left its window (the coordinator would report 0° for it).
+    public var inWindow: Bool
+    public init(_ layer: CALayer?, inWindow: Bool = true) { self.layer = layer; self.inWindow = inWindow }
 }
 
 /// Live pipeline counters, for the `-previewDebug` overlay and the no-frames watchdog log.
@@ -187,9 +189,16 @@ public protocol CaptureSource: AnyObject, Sendable {
     /// Live frames. Each call returns a new stream; finishing the stream stops delivery to it.
     func previewFrames() -> AsyncStream<PreviewFrame>
     func capture(_ request: CaptureRequest) async throws -> CapturedPhoto
-    /// The interface orientation the viewfinder is drawn in (see `ViewfinderOrientation`).
+    /// The interface orientation the viewfinder is drawn in: the mock picks a matching fixture.
     func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async
-    /// The viewfinder's layer, once it's on screen (see `ViewfinderLayer`).
+    /// The viewfinder's layer, once it's on screen: the real camera rotates preview frames for
+    /// its screen (see `ViewfinderLayer`).
     func setViewfinderLayer(_ layer: ViewfinderLayer) async
     func diagnostics() async -> CaptureDiagnostics
+}
+
+/// Each source uses one of the two viewfinder hints and ignores the other.
+public extension CaptureSource {
+    func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async {}
+    func setViewfinderLayer(_ layer: ViewfinderLayer) async {}
 }

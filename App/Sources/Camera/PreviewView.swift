@@ -19,9 +19,9 @@ struct PreviewView: UIViewRepresentable {
     /// `.null` = fill the whole view.
     var imageRect: CGRect = .null
     var asMirror = false
-    /// Called with the view's layer whenever it lands on a screen (first shown, fold/unfold):
-    /// the camera rotates preview frames for that screen.
-    var onScreen: (@MainActor (CALayer) -> Void)?
+    /// Called with the view's layer whenever it enters (true) or leaves (false) a window: the
+    /// camera rotates preview frames for that layer's screen.
+    var onScreen: (@MainActor (CALayer, Bool) -> Void)?
 
     func makeUIView(context: Context) -> MTKView {
         let view = ScreenReportingMTKView(frame: .zero, device: PreviewRenderer.device)
@@ -41,13 +41,14 @@ struct PreviewView: UIViewRepresentable {
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator.imageRect = imageRect
         context.coordinator.asMirror = asMirror
+        (view as? ScreenReportingMTKView)?.onScreen = onScreen
     }
 
     final class ScreenReportingMTKView: MTKView {
-        var onScreen: (@MainActor (CALayer) -> Void)?
+        var onScreen: (@MainActor (CALayer, Bool) -> Void)?
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil { onScreen?(layer) }
+            onScreen?(layer, window != nil)
         }
     }
 

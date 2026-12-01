@@ -59,34 +59,36 @@ struct CameraOverlayLayout: View {
 
     static let topBarHeight: CGFloat = 52
     static let bottomControlsHeight: CGFloat = 196
-    /// Landscape: the settings column on the leading edge, the shutter column on the trailing
+    /// Side columns: the settings column on the leading edge, the shutter column on the trailing
     /// edge, and the lens pills along the bottom.
-    static let landscapeLeading: CGFloat = 64
-    static let landscapeTrailing: CGFloat = 112
-    static let landscapeBottom: CGFloat = 64
+    static let sideLeading: CGFloat = 64
+    static let sideTrailing: CGFloat = 112
+    static let sideBottom: CGFloat = 64
     /// The bottom-bar controls stay this wide at most on big screens (Duo inner, iPad), centred.
     static let bottomControlsMaxWidth: CGFloat = 520
+    /// Screens shorter than this, held wide, use the side columns (`usesSideControls`).
+    static let sideControlsMaxHeight: CGFloat = 560
 
     /// Side columns only for a short, wide screen: a phone (or the Duo's outer display) held
     /// sideways. Big wide screens (the Duo's inner display held open, iPad) keep the bottom bar,
     /// like the system camera; there the side columns read as a rotated UI.
     static func usesSideControls(_ size: CGSize) -> Bool {
-        size.width > size.height && size.height < 560
+        size.width > size.height && size.height < sideControlsMaxHeight
     }
 
     var body: some View {
         let camera = app.camera
         GeometryReader { proxy in
             let size = proxy.size
-            let landscape = Self.usesSideControls(size)
+            let sideControls = Self.usesSideControls(size)
             ZStack(alignment: .topLeading) {
-                Viewfinder(camera: camera, band: band(size, landscape: landscape),
-                           clearInsets: clearInsets(landscape: landscape))
+                Viewfinder(camera: camera, band: band(size, sideControls: sideControls),
+                           clearInsets: clearInsets(sideControls: sideControls))
                     .frame(width: size.width, height: size.height)
-                if landscape {
-                    LandscapeControls(camera: camera, showGallery: $showGallery, insets: insets)
+                if sideControls {
+                    SideColumnControls(camera: camera, showGallery: $showGallery, insets: insets)
                 } else {
-                    PortraitControls(camera: camera, showGallery: $showGallery, insets: insets)
+                    BottomBarControls(camera: camera, showGallery: $showGallery, insets: insets)
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -94,24 +96,24 @@ struct CameraOverlayLayout: View {
     }
 
     /// Where a frame that can't fill the screen is centred: between the top and bottom controls.
-    private func band(_ size: CGSize, landscape: Bool) -> ClosedRange<CGFloat>? {
-        let top = landscape ? 0 : insets.top + Self.topBarHeight
-        let bottom = landscape ? size.height : size.height - insets.bottom - Self.bottomControlsHeight
+    private func band(_ size: CGSize, sideControls: Bool) -> ClosedRange<CGFloat>? {
+        let top = sideControls ? 0 : insets.top + Self.topBarHeight
+        let bottom = sideControls ? size.height : size.height - insets.bottom - Self.bottomControlsHeight
         return top < bottom ? top...bottom : nil
     }
 
     /// Space the floating controls cover, so badges and banners stay clear of them.
-    private func clearInsets(landscape: Bool) -> EdgeInsets {
-        landscape
-            ? EdgeInsets(top: insets.top, leading: insets.leading + Self.landscapeLeading, bottom: insets.bottom + Self.landscapeBottom,
-                         trailing: insets.trailing + Self.landscapeTrailing)
+    private func clearInsets(sideControls: Bool) -> EdgeInsets {
+        sideControls
+            ? EdgeInsets(top: insets.top, leading: insets.leading + Self.sideLeading, bottom: insets.bottom + Self.sideBottom,
+                         trailing: insets.trailing + Self.sideTrailing)
             : EdgeInsets(top: insets.top + Self.topBarHeight, leading: 0, bottom: insets.bottom + Self.bottomControlsHeight, trailing: 0)
     }
 }
 
 /// Bottom bar (portrait, and big wide screens): settings across the top, looks · lenses ·
 /// last shot / shutter / flip at the bottom.
-struct PortraitControls: View {
+struct BottomBarControls: View {
     let camera: CameraModel
     @Binding var showGallery: Bool
     let insets: EdgeInsets
@@ -156,9 +158,9 @@ struct PortraitControls: View {
     }
 }
 
-/// Landscape: settings down the leading edge; flip · looks · shutter · last shot down the
+/// Side columns (a short wide screen): settings down the leading edge; flip · looks · shutter · last shot down the
 /// trailing edge; lenses float at the bottom centre. All over the full-screen viewfinder.
-struct LandscapeControls: View {
+struct SideColumnControls: View {
     let camera: CameraModel
     @Binding var showGallery: Bool
     let insets: EdgeInsets
@@ -199,13 +201,14 @@ struct LandscapeControls: View {
                 LensPills(camera: camera)
                     .padding(.bottom, insets.bottom + 14)
             }
-            .padding(.leading, insets.leading + CameraOverlayLayout.landscapeLeading)
-            .padding(.trailing, insets.trailing + CameraOverlayLayout.landscapeTrailing)
+            .padding(.leading, insets.leading + CameraOverlayLayout.sideLeading)
+            .padding(.trailing, insets.trailing + CameraOverlayLayout.sideTrailing)
         }
     }
 }
 
-/// Reports the window scene's interface orientation (the viewfinder's frames are rotated to it).
+/// Reports the window scene's interface orientation (the mock camera picks a matching fixture;
+/// the real camera rotates preview frames for the viewfinder layer's screen instead).
 struct InterfaceOrientationReader: UIViewRepresentable {
     let onChange: @MainActor (ViewfinderOrientation) -> Void
 

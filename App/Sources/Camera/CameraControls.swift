@@ -25,7 +25,7 @@ struct Viewfinder: View {
                                width: bounds.width - clearInsets.leading - clearInsets.trailing,
                                height: bounds.height - clearInsets.top - clearInsets.bottom).intersection(photo)
             ZStack(alignment: .topLeading) {
-                PreviewView(frames: camera.frames, imageRect: geometry.image) { camera.setViewfinderLayer($0) }
+                PreviewView(frames: camera.frames, imageRect: geometry.image) { camera.setViewfinderLayer($0, inWindow: $1) }
                 // Outside the photo: still live, but dimmed, because it won't be in the picture.
                 OutsidePhotoMask(photo: photo)
                     .fill(.black.opacity(0.5), style: FillStyle(eoFill: true))
@@ -286,7 +286,7 @@ struct TopBar: View {
 }
 
 /// Night chip · flash · timer · aspect · Adjust · Settings (SPEC §4.1). Horizontal across the
-/// top in portrait, vertical down the leading edge in landscape. iPhone Duo adds Mirror (the
+/// top with the bottom bar, vertical down the leading edge with the side columns. iPhone Duo adds Mirror (the
 /// subject preview on the outer display) while the system offers it.
 struct TopBarItems: View {
     @Bindable var camera: CameraModel

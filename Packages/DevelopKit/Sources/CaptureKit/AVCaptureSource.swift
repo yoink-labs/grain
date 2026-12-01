@@ -30,9 +30,8 @@ public final class AVCaptureSource: CaptureSource {
     public func setExposureBias(_ ev: Double) async { await controller.setUserBias(ev) }
     public func previewFrames() -> AsyncStream<PreviewFrame> { frames.makeStream() }
     public func capture(_ request: CaptureRequest) async throws -> CapturedPhoto { try await controller.capture(request) }
-    /// Preview rotation comes from the viewfinder's layer (`setViewfinderLayer`), not from the
-    /// interface orientation, which on iPhone Duo's inner display isn't the phone's orientation.
-    public func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async {}
+    /// Preview rotation comes from the viewfinder's layer, not from the interface orientation,
+    /// which on iPhone Duo's inner display isn't the phone's orientation.
     public func setViewfinderLayer(_ layer: ViewfinderLayer) async { await controller.setViewfinderLayer(layer) }
     public func diagnostics() async -> CaptureDiagnostics { await controller.diagnostics() }
 }
@@ -318,8 +317,8 @@ actor CameraController {
         previewRotationObservation?.invalidate()
         let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: viewfinderLayer.layer)
         rotationCoordinator = coordinator
-        applyRotation(coordinator.videoRotationAngleForHorizonLevelCapture)
-        // KVO updates arrive on the main queue; hop back onto the session queue.
+        // KVO updates arrive on the main queue; hop back onto the session queue. Observe before
+        // the first read, so an update that lands in between isn't lost.
         rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelCapture, options: [.new]) { [weak self] coordinator, _ in
             let angle = coordinator.videoRotationAngleForHorizonLevelCapture
             Task { await self?.applyRotation(angle) }
@@ -327,6 +326,7 @@ actor CameraController {
         previewRotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak self] _, _ in
             Task { await self?.applyPreviewRotation() }
         }
+        applyRotation(coordinator.videoRotationAngleForHorizonLevelCapture)
         log.info("rotation: capture \(coordinator.videoRotationAngleForHorizonLevelCapture), preview \(self.previewAngle) (layer \(self.viewfinderLayer.layer != nil))")
     }
 
@@ -338,10 +338,17 @@ actor CameraController {
         applyPreviewRotation()
     }
 
-    /// The viewfinder is on screen (or moved to another screen, e.g. fold/unfold).
-    func setViewfinderLayer(_ layer: ViewfinderLayer) {
-        guard layer.layer !== viewfinderLayer.layer else { return }
-        viewfinderLayer = layer
+    /// The viewfinder entered or left a window. The coordinator follows its layer's screen by
+    /// itself while the layer stays in a window; a layer out of any window reads 0°, so the
+    /// preview falls back to the capture angle until a layer is back in one.
+    func setViewfinderLayer(_ report: ViewfinderLayer) {
+        if report.inWindow {
+            viewfinderLayer = report
+        } else {
+            // Another viewfinder (full screen ↔ tripod) may already have taken over.
+            guard report.layer === viewfinderLayer.layer else { return }
+            viewfinderLayer = ViewfinderLayer(nil)
+        }
         if let device = input?.device { setUpRotation(for: device) }
     }
 
@@ -351,11 +358,13 @@ actor CameraController {
         if let coordinator = rotationCoordinator, coordinator.previewLayer != nil {
             angle = coordinator.videoRotationAngleForHorizonLevelPreview
         }
-        previewAngle = angle
-        if let connection = videoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(angle),
-           connection.videoRotationAngle != angle {
-            connection.videoRotationAngle = angle
+        guard let connection = videoOutput.connection(with: .video) else { return }
+        guard connection.isVideoRotationAngleSupported(angle) else {
+            log.error("preview rotation \(angle) not supported")
+            return
         }
+        previewAngle = angle
+        if connection.videoRotationAngle != angle { connection.videoRotationAngle = angle }
     }
 
     /// Clockwise quarter turns from the preview frame to the photo.
