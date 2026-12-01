@@ -121,5 +121,29 @@ struct CaptureFramingTests {
         for _ in 0..<100 where saved == nil { try await Task.sleep(for: .milliseconds(50)) }
         let recipe = try #require(saved)
         #expect(recipe.crop == g.crop)
+        #expect(recipe.shotCrop == g.crop)
+    }
+}
+
+/// The camera runs exactly when the screen wants it, whatever order start and stop arrive in.
+@MainActor
+struct CameraLifecycleTests {
+    /// Opening the gallery while the camera is still starting must not leave the session
+    /// running with nobody drawing its frames (a black viewfinder until relaunch).
+    @Test func stopDuringAStartLeavesTheCameraStoppedAndItRestarts() async throws {
+        let defaults = UserDefaults(suiteName: "CameraLifecycleTests")!
+        defaults.removePersistentDomain(forName: "CameraLifecycleTests")
+        let source = MockCaptureSource(fixtures: [])
+        let camera = CameraModel(source: source, settings: AppSettings(defaults: defaults))
+        let starting = Task { await camera.start() }
+        await Task.yield()                  // the start is now waiting on the camera
+        await camera.stop()
+        await starting.value
+        #expect(!camera.isRunning)
+        #expect(await !source.diagnostics().sessionRunning)
+
+        await camera.start()
+        #expect(camera.isRunning)
+        #expect(await source.diagnostics().sessionRunning)
     }
 }
