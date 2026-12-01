@@ -18,6 +18,11 @@ enum Theme {
 }
 
 extension View {
+    /// At least 44 × 44 pt of tappable area, the whole rectangle (not just the drawn glyph).
+    func tapTarget() -> some View {
+        frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }
+
     /// Tracked small-caps style label.
     func trackedLabel(_ size: CGFloat = 11, color: Color = Theme.secondaryText) -> some View {
         font(Theme.label(size)).tracking(1.4).textCase(.uppercase).foregroundStyle(color)

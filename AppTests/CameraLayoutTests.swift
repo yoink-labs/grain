@@ -1,19 +1,21 @@
+import CaptureKit
 import CoreGraphics
+import DevelopCore
 import SwiftUI
 import Testing
 @testable import CameraApp
 
 /// Layout decisions for every device shape (SPEC §5): never letterbox a phone layout.
 struct CameraLayoutTests {
-    @Test func phoneIsCompact() {
-        #expect(CameraLayoutKind.choose(size: CGSize(width: 402, height: 874), fold: nil) == .compact)
-        #expect(CameraLayoutKind.choose(size: CGSize(width: 874, height: 402), fold: nil) == .compact)
-    }
-
-    @Test func duoOpenAndIPadAreWide() {
-        #expect(CameraLayoutKind.choose(size: CGSize(width: 760, height: 820), fold: nil) == .wide)
-        #expect(CameraLayoutKind.choose(size: CGSize(width: 1032, height: 1376), fold: nil) == .wide)
-        #expect(CameraLayoutKind.choose(size: CGSize(width: 1376, height: 1032), fold: nil) == .wide)
+    @Test func everyScreenIsFullScreen() {
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 874, height: 402),   // iPhone
+                     CGSize(width: 466, height: 678), CGSize(width: 760, height: 820),   // Duo outer, inner
+                     CGSize(width: 951, height: 669), CGSize(width: 1376, height: 1032)] { // Duo inner landscape, iPad
+            #expect(CameraLayoutKind.choose(size: size, fold: nil) == .fullScreen)
+        }
+        // Book-style (vertical) fold: still full screen.
+        #expect(CameraLayoutKind.choose(size: CGSize(width: 820, height: 760),
+                                        fold: CGRect(x: 402, y: 0, width: 16, height: 760)) == .fullScreen)
     }
 
     @Test func halfFoldedWithHorizontalFoldIsTripod() {
@@ -22,60 +24,126 @@ struct CameraLayoutTests {
         #expect(CameraLayoutKind.choose(size: size, fold: fold) == .tripod(fold: fold))
     }
 
-    @Test func verticalFoldStaysWide() {
-        // Book-style fold (vertical): keep the wide layout; controls avoid the fold.
-        let size = CGSize(width: 820, height: 760)
-        #expect(CameraLayoutKind.choose(size: size, fold: CGRect(x: 402, y: 0, width: 16, height: 760)) == .wide)
-    }
-
     @Test func brandNameComesFromConfig() {
         #expect(!AppBrand.displayName.isEmpty)
         #expect(AppBrand.displayName != "Camera", "AppDisplayName missing from Info.plist")
     }
 }
 
-struct CompactFrameTests {
-    /// Duo outer display: 466×678 pt, right strip reserved for the status island and camera.
-    static let duoInsets = EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 84)
-    static let duoOcclusions = [CGRect(x: 382, y: 0, width: 84, height: 82)]
+/// What you see is what you get (SPEC §4.2): the viewfinder fills the screen, and the saved
+/// photo is exactly the undimmed region of it.
+struct ViewfinderGeometryTests {
+    static let screens: [CGSize] = [
+        CGSize(width: 466, height: 678), CGSize(width: 678, height: 466),   // Duo outer
+        CGSize(width: 669, height: 951), CGSize(width: 951, height: 669),   // Duo inner
+        CGSize(width: 402, height: 874), CGSize(width: 874, height: 402),   // iPhone
+        CGSize(width: 1032, height: 1376),                                  // iPad
+    ]
 
-    @Test func duoOuterFillsTheWholeScreenWithASideRail() {
-        let f = CompactFrame(screen: CGSize(width: 466, height: 678), insets: Self.duoInsets,
-                             occlusions: Self.duoOcclusions, aspect: 4.0 / 3)
-        // Viewfinder covers every point of the screen (crops ~8% of the 4:3 frame's width).
-        #expect(f.photo.contains(CGRect(x: 0, y: 0, width: 466, height: 678)))
-        #expect(f.topBar == nil)
-        let rail = try! #require(f.rail)
-        #expect(rail.minX == 382 && rail.minY >= 82, "rail sits in the strip, below the island")
-        #expect(f.controls.maxX <= 382, "bottom controls stay left of the rail")
+    @Test func duoScreensAreFullBleedInEveryOrientation() {
+        for screen in Self.screens.prefix(4) {
+            let frameAspect = screen.width > screen.height ? 4.0 / 3 : 3.0 / 4
+            let g = ViewfinderGeometry(screen: screen, frameAspect: frameAspect, aspect: 4.0 / 3)
+            #expect(g.fills, "\(screen)")
+            #expect(g.image.contains(CGRect(origin: .zero, size: screen)), "camera frame covers every point of \(screen)")
+        }
     }
 
-    @Test func tallPhoneShowsTheTrueFrameOverABackdrop() {
-        // 4:3 on a 19.5:9 phone would hide 39% of the photo if filled: frame at full width instead.
-        let f = CompactFrame(screen: CGSize(width: 402, height: 874),
-                             insets: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0), aspect: 4.0 / 3)
-        #expect(abs(f.photo.width - 402) < 0.5 && abs(f.photo.height - 536) < 0.5)
-        #expect(f.photo.minY >= 62 + CompactFrame.topBarHeight - 4)
-        #expect(f.rail == nil && f.topBar != nil)
+    @Test func photoIsExactlyTheVisibleCropOfTheFrame() {
+        let frame = CGSize(width: 4032, height: 3024)   // sensor pixels, landscape
+        for screen in Self.screens {
+            for aspect in AspectRatio.allCases {
+                let landscape = screen.width > screen.height
+                let pixels = landscape ? frame : CGSize(width: frame.height, height: frame.width)
+                let g = ViewfinderGeometry(screen: screen, frameAspect: pixels.width / pixels.height, aspect: aspect.value,
+                                           band: 100...(screen.height - 200))
+                // Everything that's saved is on screen: no area in the photo that wasn't in the viewfinder.
+                #expect(CGRect(origin: .zero, size: screen).insetBy(dx: -0.01, dy: -0.01).contains(g.photo), "\(screen) \(aspect)")
+                #expect(g.image.insetBy(dx: -0.01, dy: -0.01).contains(g.photo))
+                // The crop maps to the photo rect, and the saved pixels have the chosen aspect.
+                let crop = g.crop ?? CropRect(x: 0, y: 0, width: 1, height: 1)
+                let saved = CGSize(width: crop.width * pixels.width, height: crop.height * pixels.height)
+                let long = max(saved.width, saved.height), short = min(saved.width, saved.height)
+                #expect(abs(long / short - aspect.value) < 0.002, "\(screen) \(aspect): \(saved)")
+                #expect(abs(g.image.minX + crop.x * g.image.width - g.photo.minX) < 0.01)
+                #expect(abs(g.image.minY + crop.y * g.image.height - g.photo.minY) < 0.01)
+                #expect(abs(crop.width * g.image.width - g.photo.width) < 0.01)
+                #expect(abs(crop.height * g.image.height - g.photo.height) < 0.01)
+                // Same orientation as the frame.
+                #expect((saved.width >= saved.height) == (pixels.width >= pixels.height) || aspect == .square)
+            }
+        }
     }
 
-    @Test func sixteenNineFillsATallPhone() {
-        let f = CompactFrame(screen: CGSize(width: 402, height: 874),
-                             insets: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0), aspect: 16.0 / 9)
-        #expect(f.photo.contains(CGRect(x: 0, y: 0, width: 402, height: 874)))
+    @Test func duoOuterCropsTheSidesItHides() {
+        // 3:4 frame on the 466×678 outer display: fills, ~8% of the width is off screen, so the
+        // photo is the on-screen 3:4 part of it (and dims a thin band above and below).
+        let g = ViewfinderGeometry(screen: CGSize(width: 466, height: 678), frameAspect: 3.0 / 4, aspect: 4.0 / 3)
+        let crop = try! #require(g.crop)
+        #expect(abs(g.photo.width - 466) < 0.5 && abs(g.photo.height - 466 * 4 / 3) < 0.5)
+        #expect(crop.width < 0.95 && abs(crop.x - (1 - crop.width) / 2) < 0.001, "centred, so mirroring doesn't move it")
     }
 
-    @Test func squareOnDuoOuterFitsLeftOfTheRail() {
-        let f = CompactFrame(screen: CGSize(width: 466, height: 678), insets: Self.duoInsets,
-                             occlusions: Self.duoOcclusions, aspect: 1)
-        #expect(abs(f.photo.width - 382) < 0.5 && abs(f.photo.height - 382) < 0.5)
+    @Test func tallPhoneKeepsTheWholeFrame() {
+        // Filling a 19.5:9 phone with 4:3 would throw away 39% of the photo: the frame fits the
+        // width instead, centred between the controls, and the photo is the whole frame.
+        let g = ViewfinderGeometry(screen: CGSize(width: 402, height: 874), frameAspect: 3.0 / 4, aspect: 4.0 / 3,
+                                   band: 100...650)
+        #expect(!g.fills)
+        #expect(abs(g.image.width - 402) < 0.5 && abs(g.image.height - 536) < 0.5)
+        #expect(abs(g.image.midY - 375) < 0.5)
+        #expect(g.crop == nil)
     }
 
-    @Test func photoFrameRuleFillsOnlyWhenItCropsLittle() {
-        #expect(PhotoFrame.hiddenFraction(area: CGSize(width: 466, height: 678),
-                                          photo: PhotoFrame.fillRect(in: CGSize(width: 466, height: 678), aspect: 4.0 / 3)) < 0.1)
-        // Landscape area → landscape frame.
-        let r = PhotoFrame.rect(in: CGSize(width: 800, height: 600), aspect: 4.0 / 3)
-        #expect(abs(r.width - 800) < 0.5 && abs(r.height - 600) < 0.5)
+    @Test func cropFollowsRotationBetweenPreviewAndPhoto() {
+        func same(_ a: CropRect, _ b: CropRect) -> Bool {
+            abs(a.x - b.x) < 1e-9 && abs(a.y - b.y) < 1e-9 && abs(a.width - b.width) < 1e-9 && abs(a.height - b.height) < 1e-9
+        }
+        let c = CropRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4)
+        #expect(same(c.rotated(quarterTurns: 4), c))
+        #expect(same(c.rotated(quarterTurns: 1), CropRect(x: 0.4, y: 0.1, width: 0.4, height: 0.3)))
+        #expect(same(c.rotated(quarterTurns: 1).rotated(quarterTurns: 3), c))
+    }
+}
+
+/// The photo's recipe carries the viewfinder's crop.
+@MainActor
+struct CaptureFramingTests {
+    @Test func capturedRecipeIsCroppedToTheViewfinder() async throws {
+        let defaults = UserDefaults(suiteName: "CaptureFramingTests")!
+        defaults.removePersistentDomain(forName: "CaptureFramingTests")
+        let camera = CameraModel(source: MockCaptureSource(fixtures: []), settings: AppSettings(defaults: defaults))
+        let g = ViewfinderGeometry(screen: CGSize(width: 466, height: 678), frameAspect: 3.0 / 4, aspect: 4.0 / 3)
+        camera.viewfinderCrop = g.crop
+        var saved: EditRecipe?
+        camera.onCapture = { _, recipe, _ in saved = recipe }
+        camera.shutterPressed()
+        for _ in 0..<100 where saved == nil { try await Task.sleep(for: .milliseconds(50)) }
+        let recipe = try #require(saved)
+        #expect(recipe.crop == g.crop)
+        #expect(recipe.shotCrop == g.crop)
+    }
+}
+
+/// The camera runs exactly when the screen wants it, whatever order start and stop arrive in.
+@MainActor
+struct CameraLifecycleTests {
+    /// Opening the gallery while the camera is still starting must not leave the session
+    /// running with nobody drawing its frames (a black viewfinder until relaunch).
+    @Test func stopDuringAStartLeavesTheCameraStoppedAndItRestarts() async throws {
+        let defaults = UserDefaults(suiteName: "CameraLifecycleTests")!
+        defaults.removePersistentDomain(forName: "CameraLifecycleTests")
+        let source = MockCaptureSource(fixtures: [])
+        let camera = CameraModel(source: source, settings: AppSettings(defaults: defaults))
+        let starting = Task { await camera.start() }
+        await Task.yield()                  // the start is now waiting on the camera
+        await camera.stop()
+        await starting.value
+        #expect(!camera.isRunning)
+        #expect(await !source.diagnostics().sessionRunning)
+
+        await camera.start()
+        #expect(camera.isRunning)
+        #expect(await source.diagnostics().sessionRunning)
     }
 }

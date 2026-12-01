@@ -1,3 +1,4 @@
+import AVFoundation
 import CaptureKit
 import DevelopCore
 import SwiftUI
@@ -6,11 +7,10 @@ import SwiftUI
 
 struct Viewfinder: View {
     let camera: CameraModel
-    /// The photo's frame in this view's coordinates. nil = chosen by `PhotoFrame.rect`
-    /// (fills the view when that crops little, otherwise fits with an ambient backdrop).
-    var photoRect: CGRect?
-    /// Space taken by chrome drawn over the viewfinder, so pills and banners stay clear of it.
-    var chromeInsets = EdgeInsets()
+    /// Vertical band to centre a frame that can't fill the screen in (see `ViewfinderGeometry`).
+    var band: ClosedRange<CGFloat>?
+    /// Space taken by controls floating over the viewfinder, so pills and banners stay clear of it.
+    var clearInsets = EdgeInsets()
     @State private var focusPoint: CGPoint?
     @State private var locked = false
     @State private var dragStartEV: Double?
@@ -18,49 +18,66 @@ struct Viewfinder: View {
     var body: some View {
         GeometryReader { proxy in
             let bounds = CGRect(origin: .zero, size: proxy.size)
-            let photo = photoRect ?? PhotoFrame.rect(in: proxy.size, aspect: camera.aspect.value)
-            let visible = photo.intersection(bounds)
-            let clear = CGRect(x: bounds.minX + chromeInsets.leading, y: bounds.minY + chromeInsets.top,
-                               width: bounds.width - chromeInsets.leading - chromeInsets.trailing,
-                               height: bounds.height - chromeInsets.top - chromeInsets.bottom).intersection(visible)
+            let geometry = ViewfinderGeometry(screen: proxy.size, frameAspect: camera.frameAspect,
+                                              aspect: camera.aspect.value, band: band)
+            let photo = geometry.photo
+            let clear = CGRect(x: bounds.minX + clearInsets.leading, y: bounds.minY + clearInsets.top,
+                               width: bounds.width - clearInsets.leading - clearInsets.trailing,
+                               height: bounds.height - clearInsets.top - clearInsets.bottom).intersection(photo)
             ZStack(alignment: .topLeading) {
-                PreviewView(frames: camera.frames, mirrored: camera.currentLens?.position == .front, photoRect: photo)
+                PreviewView(frames: camera.frames, imageRect: geometry.image)
+                // Outside the photo: still live, but dimmed, because it won't be in the picture.
+                OutsidePhotoMask(photo: photo)
+                    .fill(.black.opacity(0.5), style: FillStyle(eoFill: true))
+                    .allowsHitTesting(false)
                 Group {
                     if camera.showGrid { GridOverlay() }
                     if camera.settings.showLevel { LevelOverlay() }
                 }
-                .frame(width: visible.width, height: visible.height)
-                .offset(x: visible.minX, y: visible.minY)
+                .frame(width: photo.width, height: photo.height)
+                .offset(x: photo.minX, y: photo.minY)
                 .allowsHitTesting(false)
                 if let p = focusPoint {
                     FocusReticle(locked: locked, ev: camera.exposureBias)
                         .position(p)
                         .allowsHitTesting(false)
                 }
-                ViewfinderBadges(camera: camera, locked: locked)
-                    .frame(width: max(clear.width, 0), height: max(clear.height, 0))
-                    .offset(x: clear.minX, y: clear.minY)
+                if !clear.isNull {
+                    ViewfinderBadges(camera: camera, locked: locked)
+                        .frame(width: max(clear.width, 0), height: max(clear.height, 0))
+                        .offset(x: clear.minX, y: clear.minY)
+                }
                 Color.black.opacity(camera.flashOverlay ? 0.55 : 0)
-                    .frame(width: visible.width, height: visible.height)
-                    .offset(x: visible.minX, y: visible.minY)
+                    .frame(width: photo.width, height: photo.height)
+                    .offset(x: photo.minX, y: photo.minY)
                     .allowsHitTesting(false)
                     .animation(.easeOut(duration: 0.12), value: camera.flashOverlay)
+                if camera.accessDenied {
+                    CameraAccessCard()
+                        .frame(width: bounds.width, height: bounds.height)
+                }
+                if LaunchFlags.previewDebug {
+                    PreviewDebugOverlay(camera: camera, geometry: geometry)
+                        .padding(.top, clearInsets.top + 8)
+                        .padding(.leading, clearInsets.leading + 8)
+                }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
             .contentShape(Rectangle())
+            .onChange(of: geometry.crop, initial: true) { _, crop in camera.viewfinderCrop = crop }
             .onTapGesture { location in
-                guard visible.contains(location) else { return }
+                guard photo.contains(location) else { return }
                 focusPoint = location
                 locked = false
-                camera.focus(at: normalised(location, photo), lock: false)
+                camera.focus(at: normalised(location, geometry.image), lock: false)
             }
             .onLongPressGesture(minimumDuration: 0.5) {
-                let p = focusPoint ?? CGPoint(x: visible.midX, y: visible.midY)
+                let p = focusPoint ?? CGPoint(x: photo.midX, y: photo.midY)
                 focusPoint = p
                 locked = true
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                camera.focus(at: normalised(p, photo), lock: true)
+                camera.focus(at: normalised(p, geometry.image), lock: true)
             }
             .gesture(
                 DragGesture(minimumDistance: 24)
@@ -88,10 +105,77 @@ struct Viewfinder: View {
         }
     }
 
-    /// View point → normalised photo coordinates (0…1, top-left), as the capture source expects.
-    private func normalised(_ p: CGPoint, _ photo: CGRect) -> CGPoint {
-        CGPoint(x: min(max((p.x - photo.minX) / max(photo.width, 1), 0), 1),
-                y: min(max((p.y - photo.minY) / max(photo.height, 1), 0), 1))
+    /// View point → normalised camera-frame coordinates (0…1, top-left), as the capture source expects.
+    private func normalised(_ p: CGPoint, _ frame: CGRect) -> CGPoint {
+        CGPoint(x: min(max((p.x - frame.minX) / max(frame.width, 1), 0), 1),
+                y: min(max((p.y - frame.minY) / max(frame.height, 1), 0), 1))
+    }
+}
+
+/// The screen minus the photo (fill with even-odd).
+private struct OutsidePhotoMask: Shape {
+    let photo: CGRect
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect.insetBy(dx: -2, dy: -2))
+        path.addRect(photo)
+        return path
+    }
+}
+
+/// Camera access is off: say so instead of a black viewfinder. Restricted access (Screen Time,
+/// device management) can't be changed from the app's Settings page, so there's no button.
+private struct CameraAccessCard: View {
+    private let restricted = AVCaptureDevice.authorizationStatus(for: .video) == .restricted
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "camera.fill").font(.system(size: 28)).foregroundStyle(Theme.accent)
+            Text(restricted ? "Camera is restricted" : "Camera access is off").font(.system(size: 17, weight: .semibold))
+            Text(restricted ? "Camera use is limited on this iPhone by Screen Time or its administrator."
+                            : "Allow camera access in Settings to take photos.")
+                .font(.system(size: 14)).foregroundStyle(Theme.secondaryText)
+            if !restricted {
+                PrimaryButton(title: "Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .frame(width: 220)
+            }
+        }
+        .foregroundStyle(.white)
+        .multilineTextAlignment(.center)
+        .padding(24)
+    }
+}
+
+/// `-previewDebug` (Debug builds): why the viewfinder does or doesn't have frames.
+private struct PreviewDebugOverlay: View {
+    let camera: CameraModel
+    let geometry: ViewfinderGeometry
+    @State private var d: CaptureDiagnostics?
+    @State private var r: (frames: Int, rendered: Int, detail: String) = (0, 0, "")
+
+    var body: some View {
+        let lines = [
+            "session \(d.map { $0.sessionRunning ? "running" : "stopped" } ?? "?")\(d?.interrupted.map { " (\($0))" } ?? "")",
+            "camera frames \(d?.framesDelivered ?? 0)  dropped \(d?.framesDropped ?? 0) \(d?.lastDropReason ?? "")",
+            "last frame \(d?.lastFrameAge.map { String(format: "%.2fs ago", $0) } ?? "never")  \(Int(d?.bufferSize.width ?? 0))×\(Int(d?.bufferSize.height ?? 0))",
+            "looked \(r.frames)  drawn \(r.rendered)  \(r.detail)",
+            "recoveries \(d?.recoveries ?? 0)  \(d?.lastIssue ?? "")",
+            "fills \(geometry.fills)  crop \(geometry.crop.map { String(format: "%.3f,%.3f %.3f×%.3f", $0.x, $0.y, $0.width, $0.height) } ?? "none")",
+        ]
+        Text(lines.joined(separator: "\n"))
+            .font(.system(size: 10, design: .monospaced))
+            .foregroundStyle(.yellow)
+            .padding(6)
+            .background(.black.opacity(0.7))
+            .allowsHitTesting(false)
+            .task {
+                while !Task.isCancelled {
+                    d = await camera.source.diagnostics()
+                    r = camera.frames.counts
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
     }
 }
 
@@ -141,43 +225,6 @@ private struct ViewfinderBadges: View {
                     .allowsHitTesting(false)
             }
         }
-    }
-}
-
-/// Where the photo frame sits inside a viewfinder area (pure; unit-tested).
-enum PhotoFrame {
-    /// Fill the area when that hides at most this fraction of the photo; otherwise fit it.
-    static let maxHiddenFraction = 0.2
-
-    /// The frame follows the area's orientation (portrait area → portrait photo).
-    /// - Parameter aspect: long ÷ short edge of the photo.
-    static func rect(in area: CGSize, aspect: Double) -> CGRect {
-        let fill = fillRect(in: area, aspect: aspect)
-        return hiddenFraction(area: area, photo: fill) <= maxHiddenFraction ? fill : fitRect(in: area, aspect: aspect)
-    }
-
-    static func photoSize(in area: CGSize, aspect: Double) -> CGSize {
-        area.height >= area.width ? CGSize(width: 1, height: aspect) : CGSize(width: aspect, height: 1)
-    }
-
-    static func fillRect(in area: CGSize, aspect: Double) -> CGRect {
-        let p = photoSize(in: area, aspect: aspect)
-        let s = max(area.width / p.width, area.height / p.height)
-        let size = CGSize(width: p.width * s, height: p.height * s)
-        return CGRect(x: (area.width - size.width) / 2, y: (area.height - size.height) / 2, width: size.width, height: size.height)
-    }
-
-    static func fitRect(in area: CGSize, aspect: Double) -> CGRect {
-        let p = photoSize(in: area, aspect: aspect)
-        let s = min(area.width / p.width, area.height / p.height)
-        let size = CGSize(width: p.width * s, height: p.height * s)
-        return CGRect(x: (area.width - size.width) / 2, y: (area.height - size.height) / 2, width: size.width, height: size.height)
-    }
-
-    static func hiddenFraction(area: CGSize, photo: CGRect) -> Double {
-        let visible = photo.intersection(CGRect(origin: .zero, size: area))
-        guard photo.width > 0, photo.height > 0, !visible.isNull else { return 1 }
-        return 1 - (visible.width * visible.height) / (photo.width * photo.height)
     }
 }
 
@@ -238,8 +285,9 @@ struct TopBar: View {
     }
 }
 
-/// Flash · Night chip · timer · aspect · Adjust · Settings (SPEC §4.1). Horizontal on phones,
-/// vertical in the wide layout's rail.
+/// Night chip · flash · timer · aspect · Adjust · Settings (SPEC §4.1). Horizontal across the
+/// top in portrait, vertical down the leading edge in landscape. iPhone Duo adds Mirror (the
+/// subject preview on the outer display) while the system offers it.
 struct TopBarItems: View {
     @Bindable var camera: CameraModel
     let axis: Axis
@@ -277,7 +325,8 @@ struct TopBarItems: View {
                 }
             } label: {
                 BarIcon(symbol: camera.burst == .off ? "timer" : "square.stack.3d.down.right",
-                        title: timerTitle, active: camera.timer != .off || camera.burst != .off, showsTitle: horizontal || showsTitles)
+                        title: timerTitle, active: camera.timer != .off || camera.burst != .off,
+                        showsTitle: (!horizontal && showsTitles) || camera.timer != .off || camera.burst != .off)
             }
             Menu {
                 Picker("Aspect ratio", selection: $camera.aspect) {
@@ -299,6 +348,16 @@ struct TopBarItems: View {
             .buttonStyle(.plain)
             .accessibilityValue(camera.isModified ? "Modified" : "")
             .accessibilityIdentifier("adjust")
+            if camera.subjectPreviewAvailable {
+                Button { camera.subjectPreviewEnabled.toggle() } label: {
+                    BarIcon(symbol: "person.crop.rectangle", title: camera.subjectPreviewEnabled ? "Mirror on" : "Mirror off",
+                            active: camera.subjectPreviewEnabled, showsTitle: !horizontal && showsTitles)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Outer screen mirror")
+                .accessibilityValue(camera.subjectPreviewEnabled ? "On" : "Off")
+                .accessibilityIdentifier("subjectMirror")
+            }
             Button { camera.showSettings = true } label: {
                 BarIcon(symbol: "gearshape", title: "Settings", active: false, showsTitle: !horizontal && showsTitles)
             }
@@ -406,12 +465,10 @@ struct LookStrip: View {
 
 struct LensPills: View {
     let camera: CameraModel
-    var axis: Axis = .horizontal
 
     var body: some View {
         let back = camera.lenses.filter { $0.position == .back }
-        let layout = axis == .horizontal ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
-        layout {
+        HStack(spacing: 4) {
             ForEach(back) { lens in
                 let selected = lens.id == camera.lensID
                 Button { camera.selectLens(lens.id) } label: {
@@ -420,6 +477,7 @@ struct LensPills: View {
                         .foregroundStyle(selected ? Theme.accent : .white.opacity(0.8))
                         .frame(width: 38, height: 38)
                         .background(.white.opacity(selected ? 0.16 : 0.08), in: Circle())
+                        .tapTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Lens \(lens.label)\(lens.supportsRAW ? "" : ", no RAW")")
@@ -485,46 +543,14 @@ struct LastShotButton: View {
                     Color.white.opacity(0.08)
                 }
             }
-            .frame(width: 52, height: 52)
+            .frame(width: 48, height: 48)
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.25), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.35), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.35), radius: 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Photos")
         .accessibilityIdentifier("gallery")
-    }
-}
-
-struct Filmstrip: View {
-    @Environment(AppModel.self) private var app
-    let axis: Axis
-    @Binding var showGallery: Bool
-
-    var body: some View {
-        ScrollView(axis == .horizontal ? .horizontal : .vertical, showsIndicators: false) {
-            let layout = axis == .horizontal ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
-            layout {
-                ForEach(app.photos.prefix(12)) { photo in
-                    Button { showGallery = true } label: {
-                        Group {
-                            if let thumb = app.thumbnails[photo.id] {
-                                Image(uiImage: thumb).resizable().scaledToFill()
-                            } else {
-                                Color.white.opacity(0.06)
-                            }
-                        }
-                        .frame(width: 64, height: 64)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Photos")
-                    .accessibilityIdentifier("gallery")
-                }
-            }
-            .padding(10)
-        }
-        .background(Theme.chrome)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Recent photos")
     }
 }

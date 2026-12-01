@@ -4,9 +4,9 @@ import Foundation
 import Testing
 @testable import CameraApp
 
-private func photo(_ date: Date, look: LookID = .cream) -> StoredPhoto {
+private func photo(_ date: Date, recipe: EditRecipe = EditRecipe(look: .cream)) -> StoredPhoto {
     let meta = PhotoMeta(captureDate: date, originalFile: "original.dng", kind: .bayerRAW, source: .camera)
-    return StoredPhoto(meta: meta, recipe: EditRecipe(look: look), folder: URL(fileURLWithPath: "/tmp/none"))
+    return StoredPhoto(meta: meta, recipe: recipe, folder: URL(fileURLWithPath: "/tmp/none"))
 }
 
 /// Gallery day headers (SPEC §8.1).
@@ -38,15 +38,40 @@ struct EditorModelTests {
         #expect(model.recipe.adjustments.exposure == 0.2)
     }
 
-    @Test func lookChangeIsItsOwnStepAndRevertClearsEdits() {
-        let model = EditorModel(photo: photo(.now))
+    /// The viewfinder's framing is how the photo was shot: not an edit, and Revert keeps it.
+    @Test func lookChangeIsItsOwnStepAndRevertGoesBackToTheShot() {
+        var shot = EditRecipe(look: .cream, crop: CropRect(x: 0.125, y: 0, width: 0.75, height: 1))
+        shot.shotCrop = shot.crop
+        let model = EditorModel(photo: photo(.now, recipe: shot))
+        #expect(!model.isEdited)
         model.recipe.adjustments.contrast = 0.3
         model.setLook(.punch)
         #expect(model.undoStack.count == 2)
         #expect(model.recipe.lookVersion == LookRegistry.latest(.punch).version)
         model.revert()
         #expect(model.recipe.look == .cream)
+        #expect(model.recipe.crop == shot.crop)
         #expect(!model.isEdited)
+    }
+
+    /// Drafts go to disk only, and Cancel leaves the opening recipe on disk even when a draft
+    /// was still being written as Cancel was tapped.
+    @Test func draftsStayOnDiskAndCancelRestoresTheOpeningRecipe() async throws {
+        var saved: [EditRecipe] = []
+        var disk: EditRecipe?
+        let model = EditorModel(photo: photo(.now)) { recipe in saved.append(recipe); disk = recipe }
+        model.saveDraft = { recipe in
+            // A slow write (store busy) that, like a real one, doesn't stop when cancelled.
+            await Task.detached { try? await Task.sleep(for: .milliseconds(300)) }.value
+            disk = recipe
+        }
+        model.recipe.adjustments.exposure = 0.5
+        try await Task.sleep(for: .milliseconds(450))        // the 0.5 draft is being written
+        model.recipe.adjustments.exposure = 0.9
+        await model.cancel()
+        try await Task.sleep(for: .milliseconds(400))        // let any stray write land
+        #expect(disk == model.opening)
+        #expect(saved == [model.opening])   // no library / thumbnail work while editing
     }
 }
 

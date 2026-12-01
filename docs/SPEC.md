@@ -25,8 +25,8 @@ Verified against the iOS 27.2 SDK (Xcode 27.2, 29 Nov 2026): `ArrangementView` +
 | OS | iOS / iPadOS 18.0+. Duo features need iOS 27.1. The RAW 9 decoder is used on iOS 27+, with a fallback to the newest decoder in `supportedDecoderVersions`. |
 | iPhone | Any iPhone that can capture Bayer RAW on at least the 1x camera (iPhone 12 and later in practice). Lenses without RAW use the processed fallback (§6.4). |
 | iPhone Duo | First-class: outer display, inner display flat, inner display half-folded (Seated, Standing), flipped rear-camera selfie. |
-| iPad | Wide layout (same as the Duo inner display). Rear camera only where RAW is supported; otherwise processed fallback. |
-| Orientation | Camera UI: controls rotate in place (icons counter-rotate), layout stays put, as in Apple Camera. Gallery/editor/settings: all orientations. |
+| iPad | The full-screen layout (§4), as on the Duo inner display. Rear camera only where RAW is supported; otherwise processed fallback. |
+| Orientation | Camera UI: the viewfinder stays full screen; the controls take the portrait or landscape arrangement for the screen's shape (§4), and photos follow the device's orientation. Gallery/editor/settings: all orientations. |
 | Language | English first. All strings go in a String Catalog from day one. |
 
 ## 3. Information architecture
@@ -67,8 +67,9 @@ No tab bar. The camera is the app; the gallery is a full-screen cover from the c
 └──────────────────────────────┘
 ```
 
-- **The whole screen is camera.** When filling the screen crops the photo frame by at most 20% (Duo outer display at 4:3, 3:2 and 16:9 on phones), the viewfinder fills it edge to edge. Otherwise (4:3 or 1:1 on a tall phone) the true photo frame sits at full width and the rest of the screen shows a blurred, darkened copy of the live feed. Chrome floats on soft gradients, never on black bars, and never straddles an edge.
-- **Side rail.** When the screen reserves a side strip (the Duo outer display's status island and camera; a phone held sideways), every top-bar control, the lens pills and the flip button move into a vertical rail in that strip, starting below the island; the bottom keeps only looks, last shot and shutter.
+- **The whole screen is camera, like Apple's Camera.** One layout for every screen and orientation (iPhone, Duo outer and inner, portrait and landscape, iPad): the live camera frame fills the screen whenever that hides at most 25% of it (every Duo screen and pose, iPad, 16:9 on phones), and every control floats over it on soft gradients. No control sidebar, no thumbnail sidebar; the last shot is a small overlay button. Only where filling would throw away most of the photo (4:3 or 1:1 on a 19.5:9 phone, 39%) does the frame fit the width, with a blurred, darkened copy of the live feed behind the controls.
+- **What you see is what you get.** The saved photo is exactly the undimmed part of the viewfinder: anything on screen outside the chosen aspect is dimmed, and that crop goes into the photo's recipe (`ViewfinderGeometry.crop`), so the developed photo never shows area the viewfinder didn't. The RAW keeps the full sensor; the crop can be undone in the editor. Preview frames are rotated to the interface orientation, photos to the device's horizon (like the system camera); if the two differ (rotation lock) the crop is rotated into the photo's orientation.
+- **Portrait:** settings across the top, then looks, lenses and last shot · shutter · flip at the bottom. **Landscape:** settings down the leading edge, flip · looks · shutter · last shot down the trailing edge, lenses floating at the bottom centre. Controls stay inside the safe area: the Duo outer display's side strip (status island, camera) takes touches for the system.
 - **Viewfinder** 4:3 by default. 9:16 and 16:9 follow device orientation: holding the phone upright and choosing 16:9 gives a vertical 9:16 photo.
 - **Look strip**: three words, centred, the selected one in the accent colour with a small dot. Tap a word, or swipe left/right anywhere on the viewfinder. Each change shows a 0.6 s centred label ("Punch") and a light haptic. The preview changes look on the next frame.
 - **Shutter**: 72 pt ring. Press = capture. Press-and-hold does nothing in v1 (no video, no accidental burst). While a timer runs, the ring becomes a countdown; tap again to cancel.
@@ -130,34 +131,18 @@ Camera directions come from `AVCaptureDeviceDirectionCoordinator` (one per displ
 
 | Pose | What the person sees | Grain layout |
 |---|---|---|
-| **Closed** | Outer display only, rear cameras face away | The compact phone layout (§4). Identical behaviour. |
-| **Open, portrait** (flat, inner display, held upright) | Large, nearly square display | **Wide layout** (§5.2): full-bleed viewfinder, right-hand control rail (in reach of the right thumb), look strip on the rail, filmstrip of last shots on the left edge (collapsible), live histogram optional. |
-| **Open, landscape** | Wide display | Wide layout with the rail on the trailing edge; viewfinder takes the rest at the chosen aspect, sized to the largest fit. Leftover space hosts the filmstrip, never black bars. |
-| **Seated** (half-folded, lower half on a table) | Top half upright, bottom half flat | **Tripod layout** (§5.3) via `ArrangementView` `.split`: viewfinder on the top half; shutter, look picker, timer, burst and filmstrip on the bottom half. Default timer is suggested (3 s) in this pose. |
-| **Standing** (half-folded tent, outer display toward the user) | Outer display | Compact layout on the outer display, with a larger shutter and the timer pinned visible (hands-free shooting). |
+| **Closed** | Outer display only, rear cameras face away | The full-screen layout (§4). Identical behaviour. |
+| **Open, portrait** (flat, inner display) | Large, nearly square display | The full-screen layout (§4, §5.2): full-bleed viewfinder, floating controls. |
+| **Open, landscape** | Wide display | The same full-screen layout in landscape. |
+| **Seated** (half-folded, lower half on a table) | Top half upright, bottom half flat | **Tripod layout** (§5.3) via `ArrangementView` `.split`: viewfinder on the top half; shutter, look picker, timer, burst and last shot on the bottom half. Default timer is suggested (3 s) in this pose. |
+| **Standing** (half-folded tent, outer display toward the user) | Outer display | The full-screen layout (§4) on the outer display, with a larger shutter and the timer pinned visible (hands-free shooting). |
 | **Flipped rear-camera selfie** (open, rotated so the rear cameras face you) | You look at the outer display | **Rear selfie** (§5.5): the outer display, via `CameraCaptureAccessory`, shows a mirrored, graded live preview with a shutter and timer. |
 
 When the fold is active (`ReservedRegion.Kind.division` with `isActive`), no control, text or the focus reticle may sit inside the division region; the viewfinder image may cross it only in flat poses.
 
-### 5.2 Wide layout (Duo open, iPad)
+### 5.2 Duo open and iPad
 
-```
-┌─────────────────────────────────────────────┬──────┐
-│▣                                            │  ⚙︎   │
-│▣                                            │  4:3 │
-│▣            live viewfinder                 │  ◷   │
-│▣         (largest fit at aspect)            │  ⚡︎   │
-│▣                                            │Cream │
-│▣  ← filmstrip (last 12, collapsible)        │Punch │
-│                                             │Night │
-│                                             │  ◯   │
-│                                             │ .5 1×│
-└─────────────────────────────────────────────┴──────┘
-```
-
-- The control rail is 96 pt wide, vertical, with icon + short label for each item (Apple's guidance for vertical bars). Long-press any rail item for its menu.
-- The Adjust sheet becomes a side panel that slides in from the rail, leaving the whole viewfinder visible. In flat poses on the Duo this is the best place to tweak sliders with live feedback.
-- **Compare** (rail toggle, Duo and iPad): splits the viewfinder into "Neutral" (our neutral develop, no look) and the selected look, so you can see what the look is doing. On a half-folded Duo this is placed across the fold (see 5.4).
+The same full-screen layout as §4 (portrait or landscape by the screen's shape), not a separate wide layout: the viewfinder fills the inner display edge to edge in both orientations and the controls float over it.
 
 ### 5.3 Seated tripod layout
 
@@ -169,21 +154,19 @@ When the fold is active (`ReservedRegion.Kind.division` with `isActive`), no con
 ╞═══════════ fold ══════════╡
 │ Cream · Punch · Night     │  bottom half (secondary)
 │ ◷ 3s   ▣▣▣ 5      .5 1×   │
-│            ◯              │  big 88 pt shutter
-│ ▣ ▣ ▣ ▣ ▣  (filmstrip)    │
+│ ▣          ◯          ⇄   │  last shot · 88 pt shutter · flip
 └───────────────────────────┘
 ```
 
-- Built with `ArrangementView(primary: viewfinder, secondary: controls).arrangementViewStyle(.split)`. When the device unfolds, the same view tree reflows into the wide layout without restarting the session.
-- Tapping a filmstrip shot opens a review of it on the bottom half while the viewfinder stays live on top (like Apple Camera's split behaviour).
+- Built with `ArrangementView(primary: viewfinder, secondary: controls).arrangementViewStyle(.split)`. When the device unfolds, the same view tree reflows into the full-screen layout without restarting the session.
 - Volume buttons and a Bluetooth/remote shutter (via `AVCaptureEventInteraction`) work here too.
 
 ### 5.4 Duo-only features
 
-1. **Subject preview (outer display).** While you shoot from the inner display with the rear cameras, the outer display faces your subject. Grain attaches a `CameraCaptureAccessory` (`.sceneAccessory`) that shows the **graded** live preview (the look, not Apple's look) so the subject sees the actual photo. Shows the timer countdown in large numerals during a timer shot, and a "smile" flash at capture. Toggle in the rail (on by default, remembered). The system decides when the accessory is shown (inner display fullscreen with an active capture session).
+1. **Subject preview (outer display).** While you shoot from the inner display with the rear cameras, the outer display faces your subject. Grain attaches a `CameraCaptureAccessory` (`.sceneAccessory`) that shows the **graded** live preview (the look, not Apple's look) so the subject sees the actual photo. Shows the timer countdown in large numerals during a timer shot, and a "smile" flash at capture. It has its own shutter (the subject, or you in a rear-camera selfie, can take the photo there) and the volume buttons work. **Mirror** button in the camera's settings controls while the system offers the accessory (on by default, remembered). The system decides when the accessory can be shown (SDK: "while the app is in the foreground and has an active camera capture session"); the app only enables or disables its content.
 2. **Rear-camera selfie.** Detected when the direction coordinator for the outer display reports the rear camera as forward-facing. The accessory switches to an interactive mirrored preview with a shutter button and timer; the inner-display UI shows "Shooting from the outer display". Photos are saved unmirrored (mirroring is preview-only), unless "Mirror selfies" is on.
 3. **Before/after across the fold.** In the editor on an open Duo, Compare places the neutral develop on one side of the fold and the graded photo on the other (`ArrangementView` `.split`). Flat: side by side with a draggable divider.
-4. **Seated tripod mode** (§5.3), with a suggested 3 s timer and a bottom-half filmstrip.
+4. **Seated tripod mode** (§5.3), with a suggested 3 s timer.
 5. **Front cameras.** The Duo's virtual front camera, or explicitly `.builtInOuterUltraWideCamera` / `.builtInInnerUltraWideCamera` (square sensors; use `dynamicAspectRatio` to fill the display). These don't capture Bayer RAW (assumption to verify on device), so they use the processed fallback (§6.4) with the look still applied live and on the file.
 
 ### 5.5 Rotation and preview
@@ -387,6 +370,7 @@ The extension shares the camera and develop code with the app (shared package) a
 - **Crash and error reporting: Sentry** (Yoink Labs org, one project for this app, free plan). Errors and crashes only: no performance tracing, no profiling, no session replay, no screenshots or view hierarchy, no default PII (`sendDefaultPii = false`), no user id, no app-hang reports (to stay inside the free plan). Runs only in Release builds on a real device (TestFlight); never in Debug or the Simulator.
 - The DSN is injected at build time and is never committed; with an empty DSN the SDK is not started (local and CI builds without it work the same).
 - Breadcrumbs are kept to app events we write ourselves (look change, capture started/finished, develop failed, pose change), never file names, locations or photo contents.
+- One warning event per launch at most for a stalled viewfinder (the watchdog had to recover it) or a failed preview render, with the pipeline counters only, so a blank viewfinder in the field leaves a trace.
 - **App Store privacy label**: Diagnostics → Crash Data and Other Diagnostic Data, not linked to the user, not used for tracking. Everything else: not collected. The privacy manifest declares the Sentry SDK and required-reason APIs.
 - Settings › Privacy has a "Send crash reports" switch (§10).
 

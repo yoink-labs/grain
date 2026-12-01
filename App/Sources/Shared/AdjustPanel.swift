@@ -64,24 +64,27 @@ struct SegmentBar<S: Hashable & Identifiable & RawRepresentable>: View where S.R
     @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(segments) { s in
                 Button { selection = s } label: {
                     Text(s.rawValue)
                         .font(.system(size: 13, weight: selection == s ? .semibold : .regular))
                         .foregroundStyle(selection == s ? .black : .white.opacity(0.7))
-                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .frame(maxWidth: .infinity, minHeight: 38)
                         .background {
                             if selection == s {
                                 Capsule().fill(Theme.accent).matchedGeometryEffect(id: "seg", in: ns)
                             }
                         }
+                        // The whole 44 pt cell is tappable, not just the word.
+                        .padding(.vertical, 3).padding(.horizontal, 2)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selection == s ? .isSelected : [])
             }
         }
-        .padding(3)
+        .padding(.horizontal, 1)
         .background(.white.opacity(0.07), in: Capsule())
         .animation(.smooth(duration: 0.25), value: selection)
     }
@@ -182,6 +185,7 @@ struct GrainSizePicker: View {
                             .foregroundStyle(selected ? .black : .white.opacity(0.75))
                             .padding(.horizontal, 10).frame(height: 28)
                             .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.white.opacity(0.08)), in: Capsule())
+                            .tapTarget()
                     }
                     .buttonStyle(.plain)
                 }
@@ -209,6 +213,7 @@ struct OptionRow<T: Hashable>: View {
                             .foregroundStyle(selected ? .black : .white.opacity(0.75))
                             .padding(.horizontal, 10).frame(height: 28)
                             .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.white.opacity(0.08)), in: Capsule())
+                            .tapTarget()
                     }
                     .buttonStyle(.plain)
                 }
@@ -274,13 +279,14 @@ struct CompactAdjustPanel: View {
                     }
                     .padding(.horizontal, 2)
                 }
-                .onChange(of: selected) { _, p in withAnimation { proxy.scrollTo(p, anchor: .center) } }
+                // Scroll only as far as needed to show the chip, so it doesn't slide away from the finger.
+                .onChange(of: selected) { _, p in withAnimation { proxy.scrollTo(p) } }
             }
             Group {
                 if let keyPath = selected.keyPath {
                     FineSlider(title: selected.title, value: $adjustments[dynamicMember: keyPath], range: selected.range, format: selected.format)
                 } else {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 0) {
                         GrainSizePicker(size: $adjustments.grainSize)
                         if let sharpen {
                             OptionRow(title: "Sharpen", selection: sharpen, options: SharpenLevel.allCases) {
@@ -314,6 +320,7 @@ struct CompactAdjustPanel: View {
                     .foregroundStyle(isSelected ? Theme.accent : Theme.secondaryText)
             }
             .frame(width: 58)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(p.title)

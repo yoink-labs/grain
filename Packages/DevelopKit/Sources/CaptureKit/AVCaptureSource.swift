@@ -2,7 +2,6 @@
 import AVFoundation
 import CoreImage
 import Foundation
-import ImageIO
 import os
 
 /// The real camera (ARCHITECTURE §3.2, SPEC §6), built on AVFoundation.
@@ -31,6 +30,8 @@ public final class AVCaptureSource: CaptureSource {
     public func setExposureBias(_ ev: Double) async { await controller.setUserBias(ev) }
     public func previewFrames() -> AsyncStream<PreviewFrame> { frames.makeStream() }
     public func capture(_ request: CaptureRequest) async throws -> CapturedPhoto { try await controller.capture(request) }
+    public func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async { await controller.setInterfaceOrientation(orientation) }
+    public func diagnostics() async -> CaptureDiagnostics { await controller.diagnostics() }
 }
 
 // MARK: - Camera actor
@@ -57,6 +58,15 @@ actor CameraController {
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     private var captureAngle: CGFloat = 90
+    private var previewAngle: CGFloat = 90
+    private var interfaceOrientation: ViewfinderOrientation?
+    private var interruption: String?
+    private var recoveries = 0
+    /// Which no-frames step comes next: re-attach the video output (even) or restart (odd).
+    private var noFramesStep = 0
+    private var lastIssue: String?
+    private var lastRecovery: TimeInterval = 0
+    private var watchdog: Task<Void, Never>?
     private var inFlight: [Int64: PhotoCaptureDelegate] = [:]
     private var lockTask: Task<Void, Never>?
 
@@ -142,21 +152,40 @@ actor CameraController {
         observeSession()
         wantsRunning = true
         restartAttempted = false
+        // A stale interruption (its end notification missed while stopped) would keep the
+        // watchdog off for good; a live one is re-reported by the session.
+        interruption = nil
         if !session.isRunning { session.startRunning() }
-        guard session.isRunning else { throw CaptureError.unavailable("session did not start") }
+        log.info("session started: running \(self.session.isRunning), interrupted \(self.session.isInterrupted)")
+        guard session.isRunning || session.isInterrupted else {
+            wantsRunning = false   // nothing may restart it behind the caller's back
+            throw CaptureError.unavailable("session did not start")
+        }
+        startWatchdog()
     }
 
     func stop() {
         wantsRunning = false
         lockTask?.cancel()
+        watchdog?.cancel()
+        watchdog = nil
         if session.isRunning { session.stopRunning() }
     }
 
+    /// Configuration only ever touches the session here, on the session queue (this actor's
+    /// executor), between `beginConfiguration` and `commitConfiguration`.
     func configure(_ new: CaptureConfiguration) throws {
         let old = configuration
         configuration = new
+        // Never configure a camera before access is granted: creating an input then fails (or
+        // prompts out of turn), and the session would stay empty until relaunch.
+        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
         if input == nil || new.lensID != old.lensID {
-            try configureSession()
+            do { try configureSession() } catch {
+                // Keep describing the camera that's actually in use, so a retry isn't skipped.
+                configuration = old
+                throw error
+            }
         } else if new.lookMeteringBias != old.lookMeteringBias {
             applyExposureBias()
         }
@@ -175,6 +204,11 @@ actor CameraController {
 
         session.beginConfiguration()
         if session.canSetSessionPreset(.photo) { session.sessionPreset = .photo }
+        // iPhone Duo open behaves like an iPad: without this, sharing the screen with another
+        // app interrupts the camera and the viewfinder goes blank.
+        if session.isMultitaskingCameraAccessSupported, !session.isRunning, !session.isMultitaskingCameraAccessEnabled {
+            session.isMultitaskingCameraAccessEnabled = true
+        }
         if let input { session.removeInput(input) }
         guard session.canAddInput(newInput) else {
             if let input { session.addInput(input) }
@@ -188,27 +222,43 @@ actor CameraController {
             // Bayer RAW requires `.speed`; ProRAW may use `.balanced`. Set once, up front.
             photoOutput.maxPhotoQualityPrioritization = .balanced
         }
-        if !session.outputs.contains(videoOutput), session.canAddOutput(videoOutput) {
-            videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-            videoOutput.alwaysDiscardsLateVideoFrames = true
-            videoOutput.setSampleBufferDelegate(frames, queue: videoQueue)
-            session.addOutput(videoOutput)
-        }
-        // Mirroring is done by the preview view for the front camera, never in the buffers.
-        if let connection = videoOutput.connection(with: .video), connection.isVideoMirroringSupported {
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = false
+        if !session.outputs.contains(videoOutput) {
+            if session.canAddOutput(videoOutput) {
+                addVideoOutput()
+            } else {
+                // Capture would still work, but the viewfinder would never get a frame.
+                log.fault("can't add the video data output for \(device.localizedName, privacy: .public)")
+                lastIssue = "video output rejected"
+            }
         }
         session.commitConfiguration()
 
         // Pick the RAW format for this lens (formats only update after commit).
         capturePath = chooseCapturePath()
-        log.info("camera \(device.localizedName, privacy: .public): \(String(describing: self.capturePath), privacy: .public)")
+        let w = videoOutput.videoSettings?[kCVPixelBufferWidthKey as String] as? Int ?? 0
+        let h = videoOutput.videoSettings?[kCVPixelBufferHeightKey as String] as? Int ?? 0
+        log.info("camera \(device.localizedName, privacy: .public): \(String(describing: self.capturePath), privacy: .public), preview buffers \(w)×\(h), outputs \(self.session.outputs.count)")
 
-        frames.setDevice(device)
         setUpRotation(for: device)
         prepareDevice(device)
         applyExposureBias()
+    }
+
+    /// Preview-sized BGRA buffers (roughly screen size, never full sensor resolution): the
+    /// viewfinder runs a look cube on every frame, and full-size buffers starve the camera's
+    /// buffer pool and the GPU. Same field of view as the photo.
+    private func addVideoOutput() {
+        videoOutput.automaticallyConfiguresOutputBufferDimensions = false
+        videoOutput.deliversPreviewSizedOutputBuffers = true
+        videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        videoOutput.alwaysDiscardsLateVideoFrames = true
+        videoOutput.setSampleBufferDelegate(frames, queue: videoQueue)
+        session.addOutput(videoOutput)
+        // Mirroring is done by the preview view for the front camera, never in the buffers.
+        if let connection = videoOutput.connection(with: .video), connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = false
+        }
     }
 
     private func resolveDevice(_ id: String?) -> AVCaptureDevice? {
@@ -252,8 +302,10 @@ actor CameraController {
 
     // MARK: Rotation
 
-    /// Horizon-level angle for capture, applied to the photo and preview connections. We draw
-    /// the preview ourselves (no preview layer), so the capture angle keeps frames upright too.
+    /// Photos follow the device's horizon-level angle, like the system camera. Preview frames
+    /// are rotated for the interface orientation, so they're upright on screen; the two only
+    /// differ when the interface doesn't follow the device (rotation lock), and then the
+    /// viewfinder crop is rotated into the photo's orientation (`quarterTurnsFromPreview`).
     private func setUpRotation(for device: AVCaptureDevice) {
         rotationObservation?.invalidate()
         let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
@@ -268,10 +320,39 @@ actor CameraController {
 
     private func applyRotation(_ angle: CGFloat) {
         captureAngle = angle
-        for connection in [photoOutput.connection(with: .video), videoOutput.connection(with: .video)].compactMap({ $0 })
-        where connection.isVideoRotationAngleSupported(angle) {
+        if let connection = photoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(angle) {
             connection.videoRotationAngle = angle
         }
+        applyPreviewRotation()
+    }
+
+    func setInterfaceOrientation(_ orientation: ViewfinderOrientation) {
+        guard orientation != interfaceOrientation else { return }
+        interfaceOrientation = orientation
+        applyPreviewRotation()
+    }
+
+    private func applyPreviewRotation() {
+        var angle = captureAngle
+        if #available(iOS 27.0, *), let coordinator = rotationCoordinator, let orientation = interfaceOrientation {
+            let video: AVCaptureVideoOrientation = switch orientation {
+            case .portrait: .portrait
+            case .portraitUpsideDown: .portraitUpsideDown
+            case .landscapeLeft: .landscapeLeft
+            case .landscapeRight: .landscapeRight
+            }
+            angle = coordinator.videoRotationAngleRelative(toDeviceOrientation: video)
+        }
+        previewAngle = angle
+        if let connection = videoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(angle),
+           connection.videoRotationAngle != angle {
+            connection.videoRotationAngle = angle
+        }
+    }
+
+    /// Clockwise quarter turns from the preview frame to the photo.
+    private var quarterTurnsFromPreview: Int {
+        ((Int(((captureAngle - previewAngle) / 90).rounded()) % 4) + 4) % 4
     }
 
     // MARK: Exposure and focus
@@ -298,7 +379,8 @@ actor CameraController {
     func focusAndExpose(at point: CGPoint, lock: Bool) {
         guard let device = input?.device else { return }
         let mirrored = device.position == .front
-        let devicePoint = CameraGeometry.devicePoint(fromPreview: point, rotationAngle: captureAngle, mirrored: mirrored)
+        // The tap is in preview-frame coordinates, which are rotated by `previewAngle`.
+        let devicePoint = CameraGeometry.devicePoint(fromPreview: point, rotationAngle: previewAngle, mirrored: mirrored)
         lockTask?.cancel()
         do {
             try device.lockForConfiguration()
@@ -371,10 +453,11 @@ actor CameraController {
 
         let lensLabel = discoverLenses().first { $0.id == device.uniqueID }?.label ?? device.localizedName
         let id = settings.uniqueID
+        let turns = quarterTurnsFromPreview
         defer { inFlight[id] = nil }
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<CapturedPhoto, Error>) in
             let delegate = PhotoCaptureDelegate(kind: kind, fileExtension: fileExtension, lensLabel: lensLabel,
-                                                continuation: continuation)
+                                                quarterTurnsFromPreview: turns, continuation: continuation)
             inFlight[id] = delegate   // the photo output doesn't keep its delegate alive
             photoOutput.capturePhoto(with: settings, delegate: delegate)
         }
@@ -403,100 +486,99 @@ actor CameraController {
     }
 
     private func logInterruption(reason: Int) {
-        log.info("session interrupted, reason \(reason)")
+        let name = switch AVCaptureSession.InterruptionReason(rawValue: reason) {
+        case .videoDeviceNotAvailableInBackground: "in background"
+        case .audioDeviceInUseByAnotherClient: "audio in use"
+        case .videoDeviceInUseByAnotherClient: "camera in use by another app"
+        case .videoDeviceNotAvailableWithMultipleForegroundApps: "multiple foreground apps"
+        case .videoDeviceNotAvailableDueToSystemPressure: "system pressure"
+        default: "reason \(reason)"
+        }
+        interruption = name
+        log.info("session interrupted: \(name, privacy: .public)")
     }
 
     /// Restart the session once automatically after a runtime error (e.g. media services reset).
     private func handleRuntimeError(code: Int) {
         log.error("session runtime error \(code)")
+        lastIssue = "runtime error \(code)"
         guard wantsRunning, !restartAttempted else { return }
         restartAttempted = true
         session.startRunning()
     }
 
     private func resumeIfNeeded() {
+        interruption = nil
         guard wantsRunning, !session.isRunning else { return }
         session.startRunning()
     }
-}
 
-// MARK: - Photo delegate
+    // MARK: No-frames watchdog
 
-/// One per capture. Resumes its continuation exactly once: with the photo when the capture
-/// finishes, or with an error.
-final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
-    private let kind: CapturedPhoto.Kind
-    private let fileExtension: String
-    private let lensLabel: String
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<CapturedPhoto, Error>?
-    private var result: CapturedPhoto?
-    private var failure: Error?
-
-    init(kind: CapturedPhoto.Kind, fileExtension: String, lensLabel: String, continuation: CheckedContinuation<CapturedPhoto, Error>) {
-        self.kind = kind
-        self.fileExtension = fileExtension
-        self.lensLabel = lensLabel
-        self.continuation = continuation
-    }
-
-    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        let exif = photo.metadata[kCGImagePropertyExifDictionary as String] as? [String: Any]
-        let iso = (exif?[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.doubleValue
-        let duration = (exif?[kCGImagePropertyExifExposureTime as String] as? NSNumber)?.doubleValue
-        let data = error == nil ? photo.fileDataRepresentation() : nil
-        lock.withLock {
-            if let error { failure = error; return }
-            guard let data else { failure = CaptureError.captureFailed("no photo data"); return }
-            result = CapturedPhoto(data: data, kind: kind, fileExtension: fileExtension, captureDate: Date(),
-                                   lensLabel: lensLabel, iso: iso, exposureDuration: duration)
+    /// While the camera should be running, checks once a second that the viewfinder is getting
+    /// frames. A stopped session is restarted; a running session that stops delivering frames
+    /// (the "capture works but the viewfinder is blank" failure) gets its video output
+    /// re-attached, then a full restart. Every step is logged with the pipeline counters.
+    private func startWatchdog() {
+        guard watchdog == nil else { return }
+        watchdog = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self else { return }
+                await checkFrames()
+            }
         }
     }
 
-    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
-        let (continuation, outcome): (CheckedContinuation<CapturedPhoto, Error>?, Result<CapturedPhoto, Error>) = lock.withLock {
-            defer { self.continuation = nil }
-            if let error { return (self.continuation, .failure(CaptureError.captureFailed(error.localizedDescription))) }
-            if let failure { return (self.continuation, .failure(CaptureError.captureFailed(failure.localizedDescription))) }
-            if let result { return (self.continuation, .success(result)) }
-            return (self.continuation, .failure(CaptureError.captureFailed("no photo")))
+    private func checkFrames() {
+        guard wantsRunning, interruption == nil, !session.isInterrupted else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastRecovery > 4 else { return }
+        if !session.isRunning {
+            note("session stopped while the camera is on; restarting")
+            lastRecovery = now
+            recoveries += 1
+            session.startRunning()
+            return
         }
-        continuation?.resume(with: outcome)
-    }
-}
-
-// MARK: - Preview frames
-
-/// Receives video frames on the video queue and fans them out to preview streams.
-final class FrameHub: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuations: [UUID: AsyncStream<PreviewFrame>.Continuation] = [:]
-    private weak var device: AVCaptureDevice?
-
-    func setDevice(_ device: AVCaptureDevice) { lock.withLock { self.device = device } }
-
-    func makeStream() -> AsyncStream<PreviewFrame> {
-        let id = UUID()
-        let (stream, continuation) = AsyncStream<PreviewFrame>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        lock.withLock { continuations[id] = continuation }
-        continuation.onTermination = { [weak self] _ in
-            self?.lock.withLock { _ = self?.continuations.removeValue(forKey: id) }
+        let stats = frames.stats()
+        guard stats.subscribers > 0, let age = stats.lastFrameAge ?? stats.ageSinceReset, age > 2 else { return }
+        lastRecovery = now
+        if noFramesStep % 2 == 0 {
+            note("no preview frames for \(String(format: "%.1f", age))s (delivered \(stats.delivered), dropped \(stats.dropped) \(stats.lastDropReason ?? "-")); re-attaching video output")
+            session.beginConfiguration()
+            session.removeOutput(videoOutput)
+            if session.canAddOutput(videoOutput) { addVideoOutput() } else { log.fault("video output can't be re-added") }
+            session.commitConfiguration()
+            applyRotation(captureAngle)
+        } else {
+            note("still no preview frames after re-attaching; restarting the session")
+            session.stopRunning()
+            session.startRunning()
         }
-        return stream
+        frames.resetClock()
+        noFramesStep += 1
+        recoveries += 1
     }
 
-    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let (targets, device) = lock.withLock { (Array(continuations.values), self.device) }
-        guard !targets.isEmpty else { return }
-        // Device exposure properties are safe to read from any thread (they're KVO-observable).
-        let duration = device.map { CMTimeGetSeconds($0.exposureDuration) }
-        let frame = PreviewFrame(image: CIImage(cvPixelBuffer: pixelBuffer),
-                                 timestamp: CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer)),
-                                 exposureDuration: duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
-                                 iso: device.map { Double($0.iso) },
-                                 aperture: device.map { Double($0.lensAperture) })
-        for continuation in targets { continuation.yield(frame) }
+    private func note(_ issue: String) {
+        lastIssue = issue
+        log.error("viewfinder: \(issue, privacy: .public)")
+    }
+
+    func diagnostics() -> CaptureDiagnostics {
+        let stats = frames.stats()
+        var d = CaptureDiagnostics()
+        d.sessionRunning = session.isRunning
+        d.interrupted = interruption ?? (session.isInterrupted ? "interrupted" : nil)
+        d.framesDelivered = stats.delivered
+        d.framesDropped = stats.dropped
+        d.lastDropReason = stats.lastDropReason
+        d.lastFrameAge = stats.lastFrameAge
+        d.bufferSize = stats.bufferSize
+        d.recoveries = recoveries
+        d.lastIssue = lastIssue
+        return d
     }
 }
 #endif

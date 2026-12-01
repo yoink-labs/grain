@@ -20,6 +20,7 @@ struct CameraApp: App {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showGallery = false
 
     var body: some View {
@@ -35,11 +36,22 @@ struct RootView: View {
                                                   set: { if !$0 { model.settings.onboardingDone = true } })) {
                 OnboardingView()
             }
+            // The camera runs while it's on screen: once onboarding has asked for access, and
+            // not under the gallery and editor. Becoming active retries a start that failed
+            // (e.g. access granted in Settings).
+            .onChange(of: cameraWanted, initial: true) { syncCamera() }
+            .onChange(of: scenePhase) { if scenePhase == .active { syncCamera() } }
             .onChange(of: camera.message) { _, message in
                 guard let message else { return }
                 model.show(ToastMessage(text: message))
                 camera.message = nil
             }
+    }
+
+    private var cameraWanted: Bool { model.settings.onboardingDone && !showGallery }
+
+    private func syncCamera() {
+        model.camera.setWanted(cameraWanted)
     }
 }
 

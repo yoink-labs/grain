@@ -237,12 +237,19 @@ public struct EditRecipe: Codable, Hashable, Sendable {
 
 ## 8. Duo and adaptive layout (App `Duo/`, `Camera/`)
 
-- `CameraLayout` is chosen from the container size, size classes and reserved regions: `.compact`, `.wide`, `.tripod(split)`. No device-model checks.
+- `CameraLayoutKind` is chosen from the container size and reserved regions: `.fullScreen` (every screen and orientation) or `.tripod(fold:)` (half-folded, horizontal fold). No device-model checks.
 - `GeometryProxy.reservedRegions(kind: .division)` → whether a fold is active and where; `.occlusion` → camera cutouts to keep controls clear of.
 - Tripod: `ArrangementView(primary: { Viewfinder() }, secondary: { TripodControls() }).arrangementViewStyle(.split)`.
 - Editor compare across the fold: `ArrangementView` with neutral vs graded renders.
-- Subject preview / rear selfie: `.sceneAccessory { CameraCaptureAccessory(isEnabled: $subjectPreview) { SubjectPreviewView(...) } }` on the camera screen. The accessory renders from the same preview pipeline (shared `PreviewFrameStore`), mirrored when the direction coordinator says so.
-- All Duo APIs are behind `if #available(iOS 27.1, *)`; earlier OSes get the compact/wide layouts.
+- Subject preview / rear selfie: `.sceneAccessory { CameraCaptureAccessory(isEnabled:) { SubjectPreview(...) } }` on the camera screen. The accessory renders from the same preview pipeline (shared `PreviewFrameStore`), always as a mirror (`PreviewView(asMirror:)`: every frame flipped exactly once), with its own shutter and volume-button capture.
+- All Duo APIs are behind `if #available(iOS 27.1, *)`; earlier OSes get the same full-screen layout.
+
+### Viewfinder pipeline and diagnostics
+
+- `AVCaptureVideoDataOutput` delivers preview-sized BGRA buffers (`deliversPreviewSizedOutputBuffers`, set explicitly), same field of view as the photo. `FrameHub` tags each frame with the camera that produced it (from its connection), counts delivered and dropped frames (`didDrop` with the drop reason) and fans out to streams.
+- The camera model looks each frame (preview cube) into `PreviewFrameStore`; `PreviewRenderer` draws only when there is a new frame, size or transition. Mirroring follows the frame's own camera, so a stale frame is never flipped; a lens switch holds and blurs the old camera's last frame, then cross-fades to the new camera's first frame.
+- The camera runs once onboarding has asked for access and not under the gallery/editor; becoming active retries a failed start. `CameraModel` runs starts and stops strictly in order (`reconcile()`), so a stop during a slow start can't leave a session running with no reader. A no-frames watchdog in `CameraController` restarts a stopped session, and re-attaches the video output (then restarts the session) if a running session delivers no frames for 2 s; recoveries are reported to Sentry (the first per launch as a warning event, with the counters). `-previewDebug` (Debug builds) shows the counters over the viewfinder.
+- `ViewfinderGeometry` (pure, tested) places the frame and the photo; its `crop` goes into each capture's recipe as `crop` and `shotCrop` (what you see is what you get). `shotCrop` is the framing as shot: it doesn't count as an edit, and Revert returns to it; the RAW keeps the full sensor.
 - Snapshots: the camera screen rendered with the mock source in every layout (iPhone sizes, Duo simulator closed/open/half-folded where the simulator allows, iPad).
 
 ## 9. Extensions (M7)

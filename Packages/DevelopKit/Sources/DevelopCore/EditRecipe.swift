@@ -89,6 +89,15 @@ public struct CropRect: Codable, Hashable, Sendable {
     public init(x: Double, y: Double, width: Double, height: Double, straighten: Double = 0) {
         self.x = x; self.y = y; self.width = width; self.height = height; self.straighten = straighten
     }
+
+    /// The same region after the image is rotated clockwise by `quarterTurns` × 90°.
+    public func rotated(quarterTurns: Int) -> CropRect {
+        var r = self
+        for _ in 0..<(((quarterTurns % 4) + 4) % 4) {
+            r = CropRect(x: 1 - r.y - r.height, y: r.x, width: r.height, height: r.width, straighten: r.straighten)
+        }
+        return r
+    }
 }
 
 public struct ImageOrientation: Codable, Hashable, Sendable {
@@ -107,6 +116,10 @@ public struct EditRecipe: Codable, Hashable, Sendable {
     public var lookVersion: Int
     public var adjustments: Adjustments
     public var crop: CropRect?
+    /// The viewfinder's framing when the photo was taken (what you saw is what you got): the
+    /// crop "as shot", so it doesn't count as an edit and Revert goes back to it. Nil for
+    /// imports and photos taken before it was recorded.
+    public var shotCrop: CropRect?
     public var orientation: ImageOrientation
     public var grainSeed: UInt32
     public var sharpen: SharpenLevel
@@ -124,6 +137,12 @@ public struct EditRecipe: Codable, Hashable, Sendable {
         self.grainSeed = grainSeed
         self.sharpen = sharpen
         self.noiseReduction = noiseReduction
+    }
+
+    /// Changed since it was shot (or imported); a change of look alone doesn't count.
+    public var isEdited: Bool {
+        !adjustments.isZero || crop != shotCrop || orientation != ImageOrientation()
+            || sharpen != .standard || noiseReduction != .auto
     }
 
     /// The look definition this recipe was made with.

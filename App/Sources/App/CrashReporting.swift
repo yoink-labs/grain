@@ -1,5 +1,6 @@
 import Foundation
 import Sentry
+import Synchronization
 
 /// Sentry crash and error reporting (SPEC §12, ARCHITECTURE §7), kept inside the free tier.
 ///
@@ -79,5 +80,16 @@ enum CrashReporting {
         let crumb = Breadcrumb(level: .info, category: category)
         crumb.message = message
         SentrySDK.addBreadcrumb(crumb)
+    }
+
+    private static let reported = Mutex<Set<String>>([])
+
+    /// A problem that isn't a crash but should be seen from the field (e.g. the viewfinder
+    /// stalled). Always a breadcrumb; the first per category per launch is also sent as a
+    /// warning event, which keeps it well inside the free tier.
+    static func report(_ category: String, _ message: String) {
+        breadcrumb(category, message)
+        guard SentrySDK.isEnabled, reported.withLock({ $0.insert(category).inserted }) else { return }
+        SentrySDK.capture(message: "\(category): \(message)") { $0.setLevel(.warning) }
     }
 }
