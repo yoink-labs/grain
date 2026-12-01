@@ -62,10 +62,14 @@ public struct PreviewFrame: @unchecked Sendable {
     public var iso: Double?
     /// Lens f-number, for scene brightness (`SceneLight`).
     public var aperture: Double?
+    /// The camera that produced this frame, so the UI mirrors and cross-fades per frame, never
+    /// by what the user just tapped (a stale frame from the old camera is never flipped).
+    public var lensID: String?
+    public var isFrontFacing: Bool
     public init(image: CIImage, timestamp: TimeInterval, exposureDuration: Double? = nil, iso: Double? = nil,
-                aperture: Double? = nil) {
+                aperture: Double? = nil, lensID: String? = nil, isFrontFacing: Bool = false) {
         self.image = image; self.timestamp = timestamp; self.exposureDuration = exposureDuration; self.iso = iso
-        self.aperture = aperture
+        self.aperture = aperture; self.lensID = lensID; self.isFrontFacing = isFrontFacing
     }
 
     /// Scene brightness from the camera's auto exposure (nil until it reports).
@@ -120,11 +124,37 @@ public struct CapturedPhoto: Sendable {
     public var lensLabel: String
     public var iso: Double?
     public var exposureDuration: Double?
+    /// Clockwise quarter turns from the preview's orientation to the photo's (non-zero only when
+    /// the interface doesn't follow the device, e.g. rotation lock): the viewfinder crop is
+    /// rotated by this much before it goes into the recipe.
+    public var quarterTurnsFromPreview: Int
     public init(data: Data, kind: Kind, fileExtension: String, captureDate: Date = Date(), lensLabel: String,
-                iso: Double? = nil, exposureDuration: Double? = nil) {
+                iso: Double? = nil, exposureDuration: Double? = nil, quarterTurnsFromPreview: Int = 0) {
         self.data = data; self.kind = kind; self.fileExtension = fileExtension; self.captureDate = captureDate
         self.lensLabel = lensLabel; self.iso = iso; self.exposureDuration = exposureDuration
+        self.quarterTurnsFromPreview = quarterTurnsFromPreview
     }
+}
+
+/// The interface orientation the viewfinder is drawn in. Preview frames are rotated to it, so
+/// they're upright on screen; photos are rotated to the device's horizon (like the system camera).
+public enum ViewfinderOrientation: String, Sendable {
+    case portrait, portraitUpsideDown, landscapeLeft, landscapeRight
+}
+
+/// Live pipeline counters, for the `-previewDebug` overlay and the no-frames watchdog log.
+public struct CaptureDiagnostics: Sendable, Equatable {
+    public var sessionRunning = false
+    public var interrupted: String?
+    public var framesDelivered = 0
+    public var framesDropped = 0
+    public var lastDropReason: String?
+    /// Seconds since the last delivered frame (nil before the first).
+    public var lastFrameAge: Double?
+    public var bufferSize: CGSize = .zero
+    public var recoveries = 0
+    public var lastIssue: String?
+    public init() {}
 }
 
 public enum CaptureError: Error, Equatable, Sendable {
@@ -147,4 +177,12 @@ public protocol CaptureSource: AnyObject, Sendable {
     /// Live frames. Each call returns a new stream; finishing the stream stops delivery to it.
     func previewFrames() -> AsyncStream<PreviewFrame>
     func capture(_ request: CaptureRequest) async throws -> CapturedPhoto
+    /// The interface orientation the viewfinder is drawn in (see `ViewfinderOrientation`).
+    func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async
+    func diagnostics() async -> CaptureDiagnostics
+}
+
+public extension CaptureSource {
+    func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async {}
+    func diagnostics() async -> CaptureDiagnostics { CaptureDiagnostics() }
 }

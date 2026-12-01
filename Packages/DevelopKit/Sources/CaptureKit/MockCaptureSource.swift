@@ -8,9 +8,11 @@ import Synchronization
 
 /// Camera stand-in for the Simulator, SwiftUI previews and UI tests (no camera there).
 ///
-/// Preview frames are a slowly panning neutral develop of a fixture RAW (or a generated
-/// test chart if no fixture is bundled). `capture` returns the fixture's DNG bytes, so the
-/// whole capture → library → develop path is exercised with real RAW data.
+/// Preview frames are a neutral develop of the fixture RAW the next capture returns, framed
+/// exactly like the capture (no pan or zoom), so the Simulator proves the viewfinder is what
+/// you get. A generated test chart stands in if no fixture is bundled. `capture` returns the
+/// fixture's DNG bytes, so the whole capture → library → develop path runs on real RAW data,
+/// then the preview moves on to the next fixture.
 ///
 /// Frames report the preview fixture's own EXIF exposure (ISO, shutter, f-number), so the
 /// Night suggestion reacts to the scene like it would on a phone: a daylight fixture meters
@@ -23,14 +25,26 @@ public final class MockCaptureSource: CaptureSource {
         var task: Task<Void, Never>?
         var nextFixture = 0
         var lensID = "mock.wide"
+        /// Developed previews by fixture index.
+        var previews: [Int: CIImage] = [:]
+        var shown = 0
+        /// Interface orientation, when following it.
+        var wantsPortrait: Bool?
+        var delivered = 0
+        var lastFrame: TimeInterval?
+        var frameSize: CGSize = .zero
     }
 
     private let state = Mutex(State())
     private let fixtures: [URL]
     private let frameRate: Double
-    private let base: CIImage
-    /// Exposure of the fixture shown in the preview (nil for the generated chart).
+    private let chart: CIImage
+    /// Exposure of the first fixture (nil for the generated chart).
     private let previewMetering: Metering?
+    private let meterings: [Metering?]
+    /// Whether each fixture is upright portrait (EXIF orientation 5–8).
+    private let portrait: [Bool]
+    private let followsOrientation: Bool
 
     public static let lenses = [
         CameraLens(id: "mock.ultra", position: .back, zoomFactor: 0.5, supportsRAW: true, supportsFlash: false),
@@ -40,28 +54,37 @@ public final class MockCaptureSource: CaptureSource {
 
     /// - Parameter fixtures: RAW files to "capture" (round-robin). The first one is the preview.
     ///   Empty = generated chart only.
-    public init(fixtures: [URL], frameRate: Double = 30) {
+    /// - Parameter followsOrientation: Like a real camera, preview (and capture) a fixture in
+    ///   the interface's orientation (portrait fixture in portrait, landscape in landscape).
+    public init(fixtures: [URL], frameRate: Double = 30, followsOrientation: Bool = true) {
         self.fixtures = fixtures
         self.frameRate = frameRate
-        previewMetering = fixtures.first.flatMap(Metering.init(contentsOf:))
-        let log = Logger(subsystem: "dev.yoinklabs.camera", category: "mock")
-        var developed: CIImage?
-        if let first = fixtures.first {
-            do {
-                // Preview frames are display-referred, like AVCaptureVideoDataOutput's. Render once to
-                // a bitmap so per-frame work doesn't re-decode the RAW.
-                let (img, info) = try Developer.shared.develop(.rawFile(first), recipe: EditRecipe(look: .neutral),
-                                                               options: DevelopOptions.screen(1600))
-                let cg = try Developer.shared.cgImage(img)
-                developed = CIImage(cgImage: cg)
-                log.info("mock preview from \(first.lastPathComponent, privacy: .public), decoder \(info.decoderVersion ?? "?", privacy: .public)")
-            } catch {
-                log.error("mock fixture develop failed: \(String(describing: error), privacy: .public)")
-            }
-        } else {
-            log.info("no mock fixtures bundled; using test chart")
+        self.followsOrientation = followsOrientation
+        portrait = fixtures.map { url in
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+                  let o = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue else { return false }
+            return (5...8).contains(o)
         }
-        base = developed ?? MockCaptureSource.testChart()
+        meterings = fixtures.map(Metering.init(contentsOf:))
+        previewMetering = meterings.first ?? nil
+        chart = MockCaptureSource.testChart()
+        if let first = Self.developPreview(fixtures.first) { state.withLock { $0.previews[0] = first } }
+    }
+
+    /// Preview frames are display-referred, like AVCaptureVideoDataOutput's: a neutral develop
+    /// of the whole RAW (same crop as the photo), rendered once to a bitmap.
+    private static func developPreview(_ url: URL?) -> CIImage? {
+        guard let url else { return nil }
+        let log = Logger(subsystem: "dev.yoinklabs.camera", category: "mock")
+        do {
+            let (img, _) = try Developer.shared.develop(.rawFile(url), recipe: EditRecipe(look: .neutral),
+                                                        options: DevelopOptions.screen(1600))
+            return CIImage(cgImage: try Developer.shared.cgImage(img))
+        } catch {
+            log.error("mock fixture develop failed: \(String(describing: error), privacy: .public)")
+            return nil
+        }
     }
 
     public func capabilities() async -> CaptureCapabilities {
@@ -96,7 +119,11 @@ public final class MockCaptureSource: CaptureSource {
     }
 
     public func configure(_ configuration: CaptureConfiguration) async throws {
-        state.withLock { s in if let id = configuration.lensID { s.lensID = id } }
+        guard let id = configuration.lensID, id != state.withLock({ $0.lensID }) else { return }
+        // A real camera takes a few hundred milliseconds to switch; the viewfinder holds and
+        // blurs the old camera's last frame meanwhile.
+        try? await Task.sleep(for: .milliseconds(400))
+        state.withLock { $0.lensID = id }
     }
 
     public func focusAndExpose(at point: CGPoint, lock: Bool) async {}
@@ -119,6 +146,11 @@ public final class MockCaptureSource: CaptureSource {
         let (index, lensID) = state.withLock { s -> (Int, String) in
             defer { s.nextFixture += 1 }
             return (s.nextFixture, s.lensID)
+        }
+        if !fixtures.isEmpty {
+            let next = matching(from: index + 1)
+            state.withLock { $0.nextFixture = next }
+            preparePreview(next)
         }
         let lens = Self.lenses.first { $0.id == lensID } ?? Self.lenses[1]
         try await Task.sleep(for: .milliseconds(120))   // feels like a shutter
@@ -160,27 +192,68 @@ public final class MockCaptureSource: CaptureSource {
 
     // MARK: Frames
 
+    public func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async {
+        guard followsOrientation, !fixtures.isEmpty else { return }
+        let wantsPortrait = orientation == .portrait || orientation == .portraitUpsideDown
+        let next = state.withLock { s -> Int in
+            s.wantsPortrait = wantsPortrait
+            return s.nextFixture
+        }
+        let match = matching(from: next)
+        guard match != next % fixtures.count else { return }
+        state.withLock { $0.nextFixture = match }
+        preparePreview(match)
+    }
+
+    /// The first fixture from `index` on in the interface's orientation (or `index` itself).
+    private func matching(from index: Int) -> Int {
+        let count = fixtures.count
+        guard followsOrientation, let wanted = state.withLock({ $0.wantsPortrait }) else { return index % count }
+        return (0..<count).map { (index + $0) % count }.first { portrait[$0] == wanted } ?? index % count
+    }
+
+    /// Develops the next fixture's preview off the capture path, then shows it.
+    private func preparePreview(_ index: Int) {
+        let i = index % fixtures.count
+        if state.withLock({ $0.previews[i] != nil }) { state.withLock { $0.shown = i }; return }
+        let url = fixtures[i]
+        Task.detached(priority: .utility) { [weak self] in
+            guard let image = Self.developPreview(url) else { return }
+            self?.state.withLock { $0.previews[i] = image; $0.shown = i }
+        }
+    }
+
+    public func diagnostics() async -> CaptureDiagnostics {
+        let now = ProcessInfo.processInfo.systemUptime
+        return state.withLock { s in
+            var d = CaptureDiagnostics()
+            d.sessionRunning = s.running
+            d.framesDelivered = s.delivered
+            d.lastFrameAge = s.lastFrame.map { now - $0 }
+            d.bufferSize = s.frameSize
+            return d
+        }
+    }
+
     private func emit(_ frame: PreviewFrame) {
-        let targets = state.withLock { Array($0.continuations.values) }
+        let targets = state.withLock { s in
+            s.delivered += 1
+            s.lastFrame = ProcessInfo.processInfo.systemUptime
+            s.frameSize = frame.image.extent.size
+            return Array(s.continuations.values)
+        }
         for c in targets { c.yield(frame) }
     }
 
-    /// A gentle pan and zoom over the base image so the viewfinder feels alive.
+    /// The whole fixture, exactly as the capture frames it.
     private func frame(at t: TimeInterval) -> PreviewFrame {
-        let bias = state.withLock { $0.bias }
-        let e = base.extent
-        let zoom = 1.08 + 0.04 * sin(t * 0.21)
-        let dx = e.width * 0.03 * sin(t * 0.33), dy = e.height * 0.02 * cos(t * 0.27)
-        var img = base
-            .transformed(by: CGAffineTransform(translationX: -e.midX, y: -e.midY)
-                .concatenating(CGAffineTransform(scaleX: zoom, y: zoom))
-                .concatenating(CGAffineTransform(translationX: e.midX + dx, y: e.midY + dy)))
-            .cropped(to: e)
+        let (bias, lensID, shown, image) = state.withLock { s in (s.bias, s.lensID, s.shown, s.previews[s.shown]) }
+        var img = image ?? chart
         if bias != 0 { img = img.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: bias]) }
         // Exposure compensation brightens the frame by raising the (simulated) exposure time.
-        let m = previewMetering
+        let m = meterings.indices.contains(shown) ? meterings[shown] : nil
         return PreviewFrame(image: img, timestamp: t, exposureDuration: m.map { $0.exposureDuration * pow(2, bias) },
-                            iso: m?.iso, aperture: m?.aperture)
+                            iso: m?.iso, aperture: m?.aperture, lensID: lensID, isFrontFacing: lensID == "mock.front")
     }
 
     /// Procedural scene for when no fixture is available: gray ramp, colour patches, sky gradient.

@@ -1,26 +1,29 @@
+import AVKit
 import CaptureKit
 import DevelopCore
 import SwiftUI
 
+/// The camera, like the system camera: the viewfinder fills the whole screen in every
+/// orientation and on every screen (iPhone, iPhone Duo inner and outer, iPad), and every
+/// control floats over it. No sidebars, no filmstrip; the last shot is a small button.
 struct CameraScreen: View {
     @Environment(AppModel.self) private var app
     @Binding var showGallery: Bool
 
     var body: some View {
+        let camera = app.camera
         GeometryReader { proxy in
             let kind = CameraLayoutKind.choose(size: proxy.size, fold: FoldReader.activeFold(proxy))
             ZStack {
-                Theme.background.ignoresSafeArea()
+                Color.black.ignoresSafeArea()
                 switch kind {
-                case .compact:
+                case .fullScreen:
                     let occlusions = OcclusionReader.regions(proxy)
                     let i = proxy.safeAreaInsets
-                    CompactCameraLayout(showGallery: $showGallery,
+                    CameraOverlayLayout(showGallery: $showGallery,
                                         insets: EdgeInsets(top: OcclusionReader.topInset(insets: i, occlusions: occlusions),
-                                                           leading: i.leading, bottom: i.bottom, trailing: i.trailing),
-                                        occlusions: occlusions)
+                                                           leading: i.leading, bottom: i.bottom, trailing: i.trailing))
                         .ignoresSafeArea()
-                case .wide: WideCameraLayout(showGallery: $showGallery)
                 case .tripod: TripodCameraLayout(showGallery: $showGallery)
                 }
             }
@@ -28,198 +31,157 @@ struct CameraScreen: View {
             .overlay(alignment: .center) {
                 if LayoutDebug.enabled { LayoutDebug.overlay(proxy, kind: kind) }
             }
+            .overlay {
+                // `-subjectPreviewDemo`: the outer-display accessory's content, full screen, for
+                // checking it where the system won't present the accessory (the Simulator).
+                if SubjectPreview.demo { SubjectPreview(camera: camera) }
+            }
         }
-        .modifier(SubjectPreviewAccessory(camera: app.camera))
+        .background(InterfaceOrientationReader { camera.setInterfaceOrientation($0) })
+        // Volume buttons (and Camera Control) take a photo, as in the system camera.
+        .onCameraCaptureEvent(isEnabled: app.settings.volumeButtonsCapture && camera.isRunning && !showGallery) { event in
+            if event.phase == .ended { camera.shutterPressed() }
+        }
+        .modifier(SubjectPreviewAccessory(camera: camera))
         .statusBarHidden()
     }
 }
 
-// MARK: - Compact (iPhone, Duo closed / Standing)
+// MARK: - Full screen (iPhone, Duo inner and outer, iPad)
 
-/// The whole screen is camera: the viewfinder fills it edge to edge when that crops the photo
-/// only a little (Duo outer display, 3:2 and 16:9 on phones). Otherwise the photo frame sits at
-/// full width over a blurred, darkened copy of the live feed. Never black bars.
-///
-/// When the screen reserves a side strip (the Duo outer display's status island and camera;
-/// a phone held sideways), the controls move into a rail in that strip instead of a top bar.
-struct CompactCameraLayout: View {
+struct CameraOverlayLayout: View {
     @Environment(AppModel.self) private var app
     @Binding var showGallery: Bool
-    /// Safe-area insets of the screen, and occlusions in full-screen coordinates.
+    /// Safe-area insets of the screen (top already reduced to what occlusions need).
     let insets: EdgeInsets
-    let occlusions: [CGRect]
+
+    static let topBarHeight: CGFloat = 52
+    static let bottomControlsHeight: CGFloat = 196
 
     var body: some View {
         let camera = app.camera
         GeometryReader { proxy in
-            let full = proxy.size
-            let frame = CompactFrame(screen: full, insets: insets, occlusions: occlusions, aspect: camera.aspect.value)
-
+            let size = proxy.size
+            let landscape = size.width > size.height
             ZStack(alignment: .topLeading) {
-                Viewfinder(camera: camera, photoRect: frame.photo, chromeInsets: frame.chromeInsets)
-                    .frame(width: full.width, height: full.height)
-
-                if let rail = frame.rail {
-                    LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: full.width - rail.minX + 60, height: full.height)
-                        .offset(x: rail.minX - 60)
-                        .allowsHitTesting(false)
-                    CameraRail(camera: camera)
-                        .frame(width: rail.width, height: rail.height)
-                        .offset(x: rail.minX, y: rail.minY)
-                } else if let top = frame.topBar {
-                    LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(width: full.width, height: top.height + 28)
-                        .allowsHitTesting(false)
-                    TopBar(camera: camera)
-                        .padding(.trailing, OcclusionReader.trailingClearance(occlusions: occlusions, inTopBand: top))
-                        .frame(width: full.width, height: top.height - top.minY - insets.top)
-                        .offset(y: insets.top)
+                Viewfinder(camera: camera, band: band(size, landscape: landscape),
+                           clearInsets: clearInsets(landscape: landscape))
+                    .frame(width: size.width, height: size.height)
+                if landscape {
+                    LandscapeControls(camera: camera, showGallery: $showGallery, insets: insets)
+                } else {
+                    PortraitControls(camera: camera, showGallery: $showGallery, insets: insets)
                 }
+            }
+            .frame(width: size.width, height: size.height)
+        }
+    }
 
-                LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom)
-                    .frame(width: full.width, height: frame.controls.height + 36)
-                    .offset(y: frame.controls.minY - 36)
-                    .allowsHitTesting(false)
-                Group {
-                    if frame.rail != nil {
-                        RailBottomControls(camera: camera, showGallery: $showGallery)
-                    } else {
-                        CompactControls(camera: camera, showGallery: $showGallery)
+    /// Where a frame that can't fill the screen is centred: between the top and bottom controls.
+    private func band(_ size: CGSize, landscape: Bool) -> ClosedRange<CGFloat>? {
+        let top = landscape ? 0 : insets.top + Self.topBarHeight
+        let bottom = landscape ? size.height : size.height - insets.bottom - Self.bottomControlsHeight
+        return top < bottom ? top...bottom : nil
+    }
+
+    /// Space the floating controls cover, so badges and banners stay clear of them.
+    private func clearInsets(landscape: Bool) -> EdgeInsets {
+        landscape
+            ? EdgeInsets(top: insets.top, leading: insets.leading + 64, bottom: insets.bottom + 64, trailing: insets.trailing + 112)
+            : EdgeInsets(top: insets.top + Self.topBarHeight, leading: 0, bottom: insets.bottom + Self.bottomControlsHeight, trailing: 0)
+    }
+}
+
+/// Portrait: settings across the top, looks · lenses · last shot / shutter / flip at the bottom.
+struct PortraitControls: View {
+    let camera: CameraModel
+    @Binding var showGallery: Bool
+    let insets: EdgeInsets
+
+    var body: some View {
+        ZStack {
+            // Scrims run the full width so there's no seam at the safe-area edges.
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: insets.top + CameraOverlayLayout.topBarHeight + 24)
+                Spacer(minLength: 0)
+                LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: insets.bottom + CameraOverlayLayout.bottomControlsHeight + 24)
+            }
+            .allowsHitTesting(false)
+
+            VStack(spacing: 0) {
+                TopBar(camera: camera)
+                    .frame(height: CameraOverlayLayout.topBarHeight)
+                    .padding(.top, insets.top)
+                Spacer(minLength: 0)
+                VStack(spacing: 14) {
+                    LookStrip(camera: camera, axis: .horizontal)
+                    LensPills(camera: camera)
+                    HStack {
+                        LastShotButton(camera: camera, showGallery: $showGallery)
+                        Spacer()
+                        ShutterButton(camera: camera, size: 72)
+                        Spacer()
+                        FlipButton(camera: camera)
                     }
+                    .padding(.horizontal, 28)
                 }
-                .padding(.bottom, insets.bottom)
-                .frame(width: frame.controls.width, height: frame.controls.height)
-                .offset(x: frame.controls.minX, y: frame.controls.minY)
+                .padding(.bottom, insets.bottom + 8)
             }
-            .frame(width: full.width, height: full.height)
+            // Controls stay inside the safe area: the Duo outer display's side strip (status
+            // island, camera) takes touches for the system, so a button there never fires.
+            .padding(.leading, insets.leading)
+            .padding(.trailing, insets.trailing)
         }
     }
 }
 
-struct CompactControls: View {
+/// Landscape: settings down the leading edge; flip · looks · shutter · last shot down the
+/// trailing edge; lenses float at the bottom centre. All over the full-screen viewfinder.
+struct LandscapeControls: View {
     let camera: CameraModel
     @Binding var showGallery: Bool
-    var body: some View {
-        VStack(spacing: 14) {
-            LookStrip(camera: camera, axis: .horizontal)
-            LensPills(camera: camera)
-            HStack {
-                LastShotButton(camera: camera, showGallery: $showGallery)
-                Spacer()
-                ShutterButton(camera: camera, size: 72)
-                Spacer()
-                FlipButton(camera: camera)
-            }
-            .padding(.horizontal, 28)
-        }
-        .padding(.bottom, 8)
-        .frame(maxHeight: .infinity, alignment: .bottom)
-    }
-}
-
-/// Side rail (Duo outer display, phone held sideways): every setting, lenses and flip,
-/// so the bottom only carries looks and the shutter.
-struct CameraRail: View {
-    let camera: CameraModel
+    let insets: EdgeInsets
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            content(showsTitles: true, spacing: 6)
-            content(showsTitles: false, spacing: 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
+        ZStack {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: insets.leading + 84)
+                Spacer(minLength: 0)
+                LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: insets.trailing + 140)
+            }
+            .allowsHitTesting(false)
 
-    private func content(showsTitles: Bool, spacing: CGFloat) -> some View {
-        VStack(spacing: spacing) {
-            TopBarItems(camera: camera, axis: .vertical, showsTitles: showsTitles)
-            Spacer(minLength: 10)
-            LensPills(camera: camera, axis: .vertical)
-            FlipButton(camera: camera, size: 44)
-                .padding(.top, 6)
-        }
-        .padding(.vertical, 4)
-    }
-}
+            HStack(spacing: 0) {
+                TopBarItems(camera: camera, axis: .vertical, showsTitles: false)
+                    .frame(maxHeight: .infinity)
+                    .padding(.leading, insets.leading + 6)
+                Spacer(minLength: 0)
+                VStack(spacing: 0) {
+                    FlipButton(camera: camera, size: 44)
+                    Spacer(minLength: 8)
+                    LookStrip(camera: camera, axis: .vertical)
+                    Spacer(minLength: 8)
+                    ShutterButton(camera: camera, size: 72)
+                    Spacer(minLength: 8)
+                    LastShotButton(camera: camera, showGallery: $showGallery)
+                }
+                .frame(width: 96)
+                .padding(.trailing, insets.trailing + 8)
+            }
+            .padding(.top, insets.top + 12)
+            .padding(.bottom, insets.bottom + 12)
 
-/// Bottom of the rail layout: looks above, last shot and shutter below.
-struct RailBottomControls: View {
-    let camera: CameraModel
-    @Binding var showGallery: Bool
-    var body: some View {
-        VStack(spacing: 12) {
-            LookStrip(camera: camera, axis: .horizontal)
-            HStack {
-                LastShotButton(camera: camera, showGallery: $showGallery)
+            VStack {
                 Spacer()
-                ShutterButton(camera: camera, size: 72)
-                Spacer()
-                Color.clear.frame(width: 52, height: 52)
+                LensPills(camera: camera)
+                    .padding(.bottom, insets.bottom + 14)
             }
-            .padding(.horizontal, 24)
-        }
-        .padding(.bottom, 8)
-        .frame(maxHeight: .infinity, alignment: .bottom)
-    }
-}
-
-/// Geometry of the compact layout (pure; unit-tested).
-struct CompactFrame: Equatable {
-    /// The photo frame in screen points; extends past the screen when the viewfinder fills it.
-    var photo: CGRect
-    /// Top bar band (from the screen top), or nil in the rail layout.
-    var topBar: CGRect?
-    /// Side rail for controls, or nil.
-    var rail: CGRect?
-    /// Bottom controls band (including the bottom safe area).
-    var controls: CGRect
-    /// How much of each edge the chrome covers (for viewfinder badges).
-    var chromeInsets: EdgeInsets
-
-    static let topBarHeight: CGFloat = 52
-    static let controlsHeight: CGFloat = 196
-    static let railControlsHeight: CGFloat = 150
-    /// A side safe inset at least this wide becomes the control rail.
-    static let railMinInset: CGFloat = 44
-
-    /// - Parameter aspect: long ÷ short edge of the photo.
-    init(screen: CGSize, insets: EdgeInsets, occlusions: [CGRect] = [], aspect: Double) {
-        let w = screen.width, h = screen.height
-        let fill = PhotoFrame.fillRect(in: screen, aspect: aspect)
-        let fills = PhotoFrame.hiddenFraction(area: screen, photo: fill) <= PhotoFrame.maxHiddenFraction
-
-        if insets.trailing >= Self.railMinInset {
-            // Rail in the reserved side strip, starting below anything occluding its top.
-            let strip = CGRect(x: w - insets.trailing, y: 0, width: insets.trailing, height: h)
-            let railTop = max(insets.top, occlusions.filter { $0.intersects(strip) }.map(\.maxY).max() ?? 0) + 6
-            rail = CGRect(x: strip.minX, y: railTop, width: strip.width, height: h - insets.bottom - railTop)
-            topBar = nil
-            let controlsH = Self.railControlsHeight + insets.bottom
-            controls = CGRect(x: 0, y: h - controlsH, width: strip.minX, height: controlsH)
-            if fills {
-                photo = fill
-            } else {
-                let area = CGSize(width: strip.minX, height: h)
-                photo = PhotoFrame.fitRect(in: area, aspect: aspect)
-            }
-            chromeInsets = EdgeInsets(top: insets.top, leading: 0, bottom: controlsH, trailing: insets.trailing)
-        } else {
-            let top = CGRect(x: 0, y: 0, width: w, height: insets.top + Self.topBarHeight)
-            topBar = top
-            rail = nil
-            let controlsH = Self.controlsHeight + insets.bottom
-            controls = CGRect(x: 0, y: h - controlsH, width: w, height: controlsH)
-            if fills {
-                photo = fill
-            } else {
-                // Full width below the top bar; centred in the space between the bars when it fits.
-                let fit = PhotoFrame.fitRect(in: CGSize(width: w, height: h), aspect: aspect)
-                let room = controls.minY - top.maxY
-                let y = fit.height <= room ? top.maxY + (room - fit.height) * 0.35 : min(top.maxY, h - fit.height)
-                photo = CGRect(x: fit.minX, y: max(0, y), width: fit.width, height: fit.height)
-            }
-            chromeInsets = EdgeInsets(top: top.height, leading: 0, bottom: controlsH, trailing: 0)
+            .padding(.leading, insets.leading + 64)
+            .padding(.trailing, insets.trailing + 112)
         }
     }
 }
@@ -241,55 +203,41 @@ enum OcclusionReader {
     static func topInset(insets: EdgeInsets, occlusions: [CGRect]) -> CGFloat {
         occlusions.isEmpty ? insets.top : min(insets.top, occlusions.map(\.maxY).min() ?? insets.top)
     }
-
-    /// How far the top bar's trailing items must stay from the right edge to avoid an occlusion.
-    static func trailingClearance(occlusions: [CGRect], inTopBand band: CGRect) -> CGFloat {
-        let screenWidth = band.width
-        return occlusions.filter { $0.intersects(band) && $0.midX > screenWidth / 2 }
-            .map { screenWidth - $0.minX + 4 }
-            .max() ?? 0
-    }
 }
 
-// MARK: - Wide (Duo open, iPad)
+/// Reports the window scene's interface orientation (the viewfinder's frames are rotated to it).
+struct InterfaceOrientationReader: UIViewRepresentable {
+    let onChange: @MainActor (ViewfinderOrientation) -> Void
 
-struct WideCameraLayout: View {
-    @Environment(AppModel.self) private var app
-    @Binding var showGallery: Bool
+    func makeUIView(context: Context) -> ReaderView {
+        let view = ReaderView()
+        view.onChange = onChange
+        view.isUserInteractionEnabled = false
+        return view
+    }
 
-    var body: some View {
-        let camera = app.camera
-        HStack(spacing: 0) {
-            if !app.photos.isEmpty {
-                Filmstrip(axis: .vertical, showGallery: $showGallery)
-                    .frame(width: 84)
-                    .transition(.move(edge: .leading))
+    func updateUIView(_ view: ReaderView, context: Context) { view.onChange = onChange }
+
+    final class ReaderView: UIView {
+        var onChange: (@MainActor (ViewfinderOrientation) -> Void)?
+        private var last: ViewfinderOrientation?
+
+        override func didMoveToWindow() { super.didMoveToWindow(); report() }
+        override func layoutSubviews() { super.layoutSubviews(); report() }
+
+        private func report() {
+            guard let scene = window?.windowScene else { return }
+            let o: ViewfinderOrientation? = switch scene.effectiveGeometry.interfaceOrientation {
+            case .portrait: .portrait
+            case .portraitUpsideDown: .portraitUpsideDown
+            case .landscapeLeft: .landscapeLeft
+            case .landscapeRight: .landscapeRight
+            default: nil
             }
-            Viewfinder(camera: camera)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            ControlRail(camera: camera, showGallery: $showGallery)
-                .frame(width: 104)
+            guard let o, o != last else { return }
+            last = o
+            onChange?(o)
         }
-    }
-}
-
-struct ControlRail: View {
-    let camera: CameraModel
-    @Binding var showGallery: Bool
-
-    var body: some View {
-        VStack(spacing: 14) {
-            TopBarItems(camera: camera, axis: .vertical)
-            Spacer(minLength: 4)
-            LookStrip(camera: camera, axis: .vertical)
-            Spacer(minLength: 4)
-            ShutterButton(camera: camera, size: 72)
-            LensPills(camera: camera, axis: .horizontal)
-            FlipButton(camera: camera)
-        }
-        .padding(.vertical, 14)
-        .frame(maxHeight: .infinity)
-        .background(Theme.chrome)
     }
 }
 
@@ -310,7 +258,7 @@ struct TripodCameraLayout: View {
             }
             .arrangementViewStyle(.split)
         } else {
-            CompactCameraLayout(showGallery: $showGallery, insets: EdgeInsets(), occlusions: [])
+            CameraOverlayLayout(showGallery: $showGallery, insets: EdgeInsets())
         }
     }
 }
@@ -326,9 +274,14 @@ struct TripodControls: View {
                 TopBarItems(camera: camera, axis: .horizontal)
                 LensPills(camera: camera)
             }
-            ShutterButton(camera: camera, size: 88)
-            Filmstrip(axis: .horizontal, showGallery: $showGallery)
-                .frame(height: 72)
+            HStack {
+                LastShotButton(camera: camera, showGallery: $showGallery)
+                Spacer()
+                ShutterButton(camera: camera, size: 88)
+                Spacer()
+                FlipButton(camera: camera)
+            }
+            .padding(.horizontal, 28)
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -338,8 +291,10 @@ struct TripodControls: View {
 
 // MARK: - Subject preview on the Duo's outer display
 
-/// While shooting from the inner display, the outer display shows the subject the graded
-/// live preview (SPEC §5.4). The system decides when the accessory is presented.
+/// While shooting from the inner display, the outer display can mirror the graded live
+/// preview for the subject, with its own shutter (SPEC §5.4). The system decides when the
+/// accessory can be shown; the app decides whether it is (`subjectPreviewEnabled`, the Mirror
+/// button). Volume buttons work too, while the camera is running.
 struct SubjectPreviewAccessory: ViewModifier {
     let camera: CameraModel
 
@@ -350,6 +305,7 @@ struct SubjectPreviewAccessory: ViewModifier {
                                                           set: { camera.subjectPreviewEnabled = $0 })) {
                     SubjectPreview(camera: camera)
                 }
+                .onAvailabilityChange { available in camera.subjectPreviewAvailable = available }
             }
         } else {
             content
@@ -357,20 +313,36 @@ struct SubjectPreviewAccessory: ViewModifier {
     }
 }
 
+/// The outer display: the live look as a mirror, the countdown, and a shutter for rear-camera
+/// selfies (the person in front of the outer display takes the photo).
 struct SubjectPreview: View {
+    static let demo = ProcessInfo.processInfo.arguments.contains("-subjectPreviewDemo")
     let camera: CameraModel
     var body: some View {
-        ZStack {
-            PreviewView(frames: camera.frames, mirrored: true)
-            if let n = camera.countdown {
-                Text("\(n)")
-                    .font(.system(size: 120, weight: .thin, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .shadow(radius: 12)
+        GeometryReader { proxy in
+            ZStack {
+                PreviewView(frames: camera.frames)
+                    .scaleEffect(x: -1, y: 1)   // a mirror for the person looking at it
+                    .accessibilityLabel("Subject preview")
+                if let n = camera.countdown {
+                    Text("\(n)")
+                        .font(.system(size: 120, weight: .thin, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .shadow(radius: 12)
+                }
+                VStack {
+                    Spacer()
+                    ShutterButton(camera: camera, size: 76)
+                        .padding(.bottom, max(proxy.safeAreaInsets.bottom, 16) + 12)
+                }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .ignoresSafeArea()
-        .accessibilityLabel("Subject preview")
+        .background(Color.black)
+        .onCameraCaptureEvent(isEnabled: camera.isRunning) { event in
+            if event.phase == .ended { camera.shutterPressed() }
+        }
     }
 }
 

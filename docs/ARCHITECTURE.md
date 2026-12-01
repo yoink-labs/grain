@@ -242,7 +242,14 @@ public struct EditRecipe: Codable, Hashable, Sendable {
 - Tripod: `ArrangementView(primary: { Viewfinder() }, secondary: { TripodControls() }).arrangementViewStyle(.split)`.
 - Editor compare across the fold: `ArrangementView` with neutral vs graded renders.
 - Subject preview / rear selfie: `.sceneAccessory { CameraCaptureAccessory(isEnabled: $subjectPreview) { SubjectPreviewView(...) } }` on the camera screen. The accessory renders from the same preview pipeline (shared `PreviewFrameStore`), mirrored when the direction coordinator says so.
-- All Duo APIs are behind `if #available(iOS 27.1, *)`; earlier OSes get the compact/wide layouts.
+- All Duo APIs are behind `if #available(iOS 27.1, *)`; earlier OSes get the same full-screen layout.
+
+### Viewfinder pipeline and diagnostics
+
+- `AVCaptureVideoDataOutput` delivers preview-sized BGRA buffers (`deliversPreviewSizedOutputBuffers`, set explicitly), same field of view as the photo. `FrameHub` tags each frame with the camera that produced it (from its connection), counts delivered and dropped frames (`didDrop` with the drop reason) and fans out to streams.
+- The camera model looks each frame (preview cube) into `PreviewFrameStore`; `PreviewRenderer` draws only when there is a new frame, size or transition. Mirroring follows the frame's own camera, so a stale frame is never flipped; a lens switch holds and blurs the old camera's last frame, then cross-fades to the new camera's first frame.
+- The camera starts only after onboarding has asked for access, retries whenever the app becomes active, and pauses under the gallery/editor. A no-frames watchdog in `CameraController` restarts a stopped session, and re-attaches the video output (then restarts the session) if a running session delivers no frames for 2 s; recoveries go to crash-report breadcrumbs. `-previewDebug` shows the counters over the viewfinder.
+- `ViewfinderGeometry` (pure, tested) places the frame and the photo; its `crop` goes into each capture's recipe (what you see is what you get).
 - Snapshots: the camera screen rendered with the mock source in every layout (iPhone sizes, Duo simulator closed/open/half-folded where the simulator allows, iPad).
 
 ## 9. Extensions (M7)

@@ -48,6 +48,18 @@ struct EditorModelTests {
         #expect(model.recipe.look == .cream)
         #expect(!model.isEdited)
     }
+
+    @Test func draftsStayOnDiskAndCancelRestoresTheOpeningRecipe() async throws {
+        var saved: [EditRecipe] = [], drafts: [EditRecipe] = []
+        let model = EditorModel(photo: photo(.now)) { saved.append($0) }
+        model.saveDraft = { drafts.append($0) }
+        model.recipe.adjustments.exposure = 0.5
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(drafts.last?.adjustments.exposure == 0.5)
+        #expect(saved.isEmpty)   // no library / thumbnail work while editing
+        await model.cancel()
+        #expect(saved == [model.opening])
+    }
 }
 
 /// Night chip gating (SPEC §7.3): real low-light metering with 2 s hysteresis.

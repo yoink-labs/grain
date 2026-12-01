@@ -88,7 +88,7 @@ targets:
           rm -rf "$DEST"
           if [ "$CONFIGURATION" = "Debug" ] && [ -d "$SRCROOT/Fixtures/raw" ]; then
             mkdir -p "$DEST"
-            for f in apple-iphone12pro-proraw-lake-sky.dng apple-iphonexs-bayer-facade-ivy-dusk.dng canon-eos70d-adobedng-night-street-portrait.dng; do
+            for f in apple-iphone12pro-proraw-lake-sky.dng apple-iphone7plus-bayer-aerial-landscape.dng apple-iphonexs-bayer-facade-ivy-dusk.dng canon-eos70d-adobedng-night-street-portrait.dng; do
               [ -f "$SRCROOT/Fixtures/raw/$f" ] && cp "$SRCROOT/Fixtures/raw/$f" "$DEST/"
             done
           fi

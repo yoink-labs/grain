@@ -47,7 +47,8 @@ final class AppModel {
         } else if let lake = fixtures.firstIndex(where: { $0.lastPathComponent.contains("lake") }) {
             fixtures.insert(fixtures.remove(at: lake), at: 0)
         }
-        return MockCaptureSource(fixtures: fixtures)
+        // `-mockDark` keeps the night fixture whatever the orientation.
+        return MockCaptureSource(fixtures: fixtures, followsOrientation: !ProcessInfo.processInfo.arguments.contains("-mockDark"))
     }
 
     func start() async {
@@ -59,7 +60,8 @@ final class AppModel {
         } catch {
             print("Library load failed: \(error)")
         }
-        await camera.start()
+        // First launch: onboarding asks for camera access, then starts the camera.
+        if settings.onboardingDone { await camera.start() }
         for photo in photos.prefix(24) { await loadThumbnail(photo) }
     }
 

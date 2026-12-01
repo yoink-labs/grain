@@ -35,26 +35,52 @@ final class EditorModel {
     private(set) var undoStack: [EditRecipe] = []
     private(set) var redoStack: [EditRecipe] = []
 
-    /// Persists the recipe (set by the view to `AppModel.updateRecipe`).
+    /// Persists the recipe for good (set by the view to `AppModel.updateRecipe`: library + thumbnail).
     var save: (EditRecipe) async -> Void
+    /// Writes a draft to disk while editing. Disk only, so no thumbnail or library re-render
+    /// competes with the preview for the GPU.
+    var saveDraft: (EditRecipe) async -> Void = { _ in }
+    /// The recipe last written to disk.
+    private var storedRecipe: EditRecipe
     private var session: Developer.EditSession?
     private var sessionKey: SessionKey?
+    private var sessionTask: Task<Void, Never>?
     private var applyingHistory = false
     private var lastChange: TimeInterval = 0
     private var renderTask: Task<Void, Never>?
+    private var renderPending = false
     private var saveTask: Task<Void, Never>?
     private var neutralKey: EditRecipe?
-    /// Oriented, uncropped size of the session image (for crop presets).
-    private var orientedSize: CGSize = .zero
+    /// Upright, uncropped size of the session image (for crop presets).
+    private var sourceSize: CGSize = .zero
+    private var orientedSize: CGSize {
+        recipe.orientation.quarterTurns % 2 == 0 ? sourceSize : CGSize(width: sourceSize.height, height: sourceSize.width)
+    }
+    /// Longest edge of the editing proxy in pixels. Export develops the full-resolution original separately.
+    private var previewDimension = EditorModel.maxPreviewDimension
 
-    nonisolated static let previewDimension = 2048
+    nonisolated static let maxPreviewDimension = 1600
 
-    struct SessionKey: Equatable { var look: LookID; var version: Int; var nr: NoiseReductionLevel }
+    /// A proxy about the size of the screen in pixels, so each render stays cheap.
+    nonisolated static func previewDimension(longestEdge points: CGFloat, scale: CGFloat) -> Int {
+        min(maxPreviewDimension, max(512, Int((points * scale).rounded(.up))))
+    }
+
+    /// What the decoded proxy depends on: the RAW decoder's noise reduction. Looks that share it
+    /// share a decode; processed originals never need a new one.
+    struct SessionKey: Equatable { var base = 0.0; var perStop = 0.0; var level = NoiseReductionLevel.auto }
+
+    private var wantedSessionKey: SessionKey {
+        guard photo.meta.kind == .bayerRAW else { return SessionKey() }
+        let detail = recipe.resolvedParameters.detail
+        return SessionKey(base: detail.noiseReductionBase, perStop: detail.noiseReductionPerStop, level: recipe.noiseReduction)
+    }
 
     init(photo: StoredPhoto, save: @escaping (EditRecipe) async -> Void = { _ in }) {
         self.photo = photo
         self.opening = photo.recipe
         self.recipe = photo.recipe
+        self.storedRecipe = photo.recipe
         self.save = save
         self.cropPreset = CropPreset.matching(photo.recipe.crop)
     }
@@ -89,14 +115,14 @@ final class EditorModel {
 
     /// Cancel: restore the recipe the editor opened with.
     func cancel() async {
-        saveTask?.cancel()
-        if photo.recipe != opening || recipe != opening { await save(opening) }
+        await settleDraft()
+        if storedRecipe != opening { await save(opening) }
     }
 
     /// Done: write any pending change now.
     func finish() async {
-        saveTask?.cancel()
-        if recipe != photo.recipe { await save(recipe) }
+        await settleDraft()
+        if recipe != opening || storedRecipe != opening { await save(recipe) }
     }
 
     func setLook(_ look: LookID) {
@@ -116,7 +142,6 @@ final class EditorModel {
     func rotate() {
         lastChange = 0
         recipe.orientation.quarterTurns = (recipe.orientation.quarterTurns + 1) % 4
-        orientedSize = CGSize(width: orientedSize.height, height: orientedSize.width)
         applyCrop(cropPreset ?? .original)
     }
 
@@ -147,46 +172,63 @@ final class EditorModel {
 
     // MARK: Rendering
 
-    func start() async {
-        await ensureSession()
-        await renderNow()
+    /// Decodes the proxy (`previewDimension` pixels on the long edge) and renders the first image.
+    func start(previewDimension: Int = EditorModel.maxPreviewDimension) async {
+        self.previewDimension = previewDimension
+        await loadSession()
     }
 
-    private func ensureSession() async {
-        let key = SessionKey(look: recipe.look, version: recipe.lookVersion, nr: recipe.noiseReduction)
-        guard key != sessionKey else { return }
-        let photo = self.photo, recipe = self.recipe
+    /// Decodes the original into an editing session off the main actor, then renders from it.
+    private func loadSession() async {
+        let key = wantedSessionKey
+        let recipe = self.recipe, dimension = previewDimension
         let source: DevelopSource = photo.meta.kind == .bayerRAW ? .rawFile(photo.originalURL) : .processed(photo.originalURL)
-        let made = await Task.detached(priority: .userInitiated) {
-            try? Developer.shared.makeSession(source, recipe: recipe, maxDimension: Self.previewDimension)
+        let loaded = await Task.detached(priority: .userInitiated) { () -> (session: Developer.EditSession, size: CGSize)? in
+            guard let session = try? Developer.shared.makeSession(source, recipe: recipe, maxDimension: dimension) else { return nil }
+            var upright = recipe
+            upright.crop = nil
+            upright.orientation = ImageOrientation()
+            return (session, Developer.shared.render(session, recipe: upright).extent.size)
         }.value
-        guard let made else { failed = true; loading = false; return }
-        session = made
+        sessionTask = nil
+        guard let loaded else {
+            // Keep editing on the decode we have rather than retrying on every change.
+            if session == nil { failed = true; loading = false } else { sessionKey = key }
+            return
+        }
+        session = loaded.session
         sessionKey = key
-        var plain = recipe
-        plain.crop = nil
-        orientedSize = Developer.shared.render(made, recipe: plain).extent.size
+        sourceSize = loaded.size
+        neutralKey = nil
+        scheduleRender()
     }
 
+    /// Asks for a render of the current recipe and returns at once. One render runs at a time;
+    /// changes made meanwhile collapse into a single render of the latest recipe. A change that
+    /// needs a new decode (noise reduction) renders from the current session until it's ready.
     private func scheduleRender() {
-        renderTask?.cancel()
-        renderTask = Task { [weak self] in
-            await self?.ensureSession()
-            guard !Task.isCancelled else { return }
-            await self?.renderNow()
+        renderPending = true
+        guard session != nil else { return }
+        if sessionKey != wantedSessionKey, sessionTask == nil {
+            sessionTask = Task { [weak self] in await self?.loadSession() }
+        }
+        if renderTask == nil {
+            renderTask = Task { [weak self] in await self?.drainRenders() }
         }
     }
 
-    private func renderNow() async {
-        guard let session else { return }
-        let recipe = self.recipe
-        let rendered = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            let image = Developer.shared.render(session, recipe: recipe)
-            return (try? Developer.shared.cgImage(image)).map { UIImage(cgImage: $0) }
-        }.value
-        guard !Task.isCancelled, let rendered else { return }
-        image = rendered
-        loading = false
+    private func drainRenders() async {
+        while renderPending, let session {
+            renderPending = false
+            let recipe = self.recipe
+            let rendered = await Task.detached(priority: .userInitiated) { Self.image(session, recipe) }.value
+            if let rendered { image = rendered; loading = false }
+        }
+        renderTask = nil
+    }
+
+    nonisolated private static func image(_ session: Developer.EditSession, _ recipe: EditRecipe) -> UIImage? {
+        (try? Developer.shared.cgImage(Developer.shared.render(session, recipe: recipe))).map { UIImage(cgImage: $0) }
     }
 
     /// The neutral develop with the same geometry, for press-and-hold compare.
@@ -197,10 +239,7 @@ final class EditorModel {
         guard neutral != neutralKey else { return }
         neutralKey = neutral
         let recipe = neutral
-        neutralImage = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            let image = Developer.shared.render(session, recipe: recipe)
-            return (try? Developer.shared.cgImage(image)).map { UIImage(cgImage: $0) }
-        }.value
+        neutralImage = await Task.detached(priority: .userInitiated) { Self.image(session, recipe) }.value
     }
 
     private func scheduleSave() {
@@ -208,9 +247,16 @@ final class EditorModel {
         let recipe = self.recipe
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            await self?.save(recipe)
+            guard !Task.isCancelled, let self else { return }
+            await self.saveDraft(recipe)
+            self.storedRecipe = recipe
         }
+    }
+
+    /// Drops a pending draft and waits for one already being written.
+    private func settleDraft() async {
+        saveTask?.cancel()
+        await saveTask?.value
     }
 }
 

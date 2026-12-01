@@ -7,9 +7,12 @@ import SwiftUI
 struct EditorView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
     @State private var model: EditorModel
     @State private var tool: Tool = .adjust
     @State private var comparing = false
+    /// Finger down on the photo (compare shows only while it stays down).
+    @State private var pressing = false
 
     enum Tool: String, CaseIterable, Identifiable {
         case adjust = "Adjust", crop = "Crop"
@@ -35,7 +38,7 @@ struct EditorView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if model.recipe.hasNewerLook { lookUpdateRow }
                     LookPicker(selection: model.recipe.look) { model.setLook($0) }
-                        .padding(.top, compact ? 8 : 12)
+                        .padding(.top, compact ? 3 : 7)
                     controls(compact: compact)
                 }
                 if usesRail {
@@ -46,17 +49,31 @@ struct EditorView: View {
                 }
             }
             .padding(.trailing, usesRail ? -proxy.safeAreaInsets.trailing : 0)
+            .task {
+                let photo = model.photo
+                let app = self.app, store = app.store
+                model.save = { recipe in await app.updateRecipe(photo, recipe) }
+                model.saveDraft = { recipe in try? await store.updateRecipe(photo.id, recipe) }
+                let i = proxy.safeAreaInsets
+                let longest = max(proxy.size.width + i.leading + i.trailing, proxy.size.height + i.top + i.bottom)
+                await model.start(previewDimension: EditorModel.previewDimension(longestEdge: longest, scale: displayScale))
+            }
         }
         .background(Theme.background.ignoresSafeArea())
         .foregroundStyle(.white)
         .tint(Theme.accent)
         .statusBarHidden()
-        .task {
-            let photo = model.photo
-            let app = self.app
-            model.save = { recipe in await app.updateRecipe(photo, recipe) }
-            await model.start()
-        }
+    }
+
+    /// Leave at once; the recipe is written (and the library re-rendered) after the editor closes.
+    private func done() {
+        Task { await model.finish() }
+        dismiss()
+    }
+
+    private func cancel() {
+        Task { await model.cancel() }
+        dismiss()
     }
 
     /// Top of the side rail, below anything occluding the strip (in safe-area coordinates).
@@ -71,13 +88,13 @@ struct EditorView: View {
 
     private var topBar: some View {
         HStack(spacing: 18) {
-            Button("Cancel") { Task { await model.cancel(); dismiss() } }
+            Button(action: cancel) { Text("Cancel").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
                 .font(.system(size: 16))
             Spacer()
             undoRedo
             moreMenu
             Spacer()
-            Button("Done") { Task { await model.finish(); dismiss() } }
+            Button(action: done) { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.accent)
         }
@@ -90,23 +107,25 @@ struct EditorView: View {
     /// Vertical actions in the Duo outer display's side strip, so the photo gets the height.
     private var actionRail: some View {
         VStack(spacing: 14) {
-            Button { Task { await model.finish(); dismiss() } } label: {
+            Button(action: done) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.black)
                     .frame(width: 44, height: 44)
                     .background(Theme.accent, in: Circle())
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Done")
             VStack(spacing: 14) { undoRedo }
                 .font(.system(size: 18))
             moreMenu.font(.system(size: 18))
             Spacer()
-            Button { Task { await model.cancel(); dismiss() } } label: {
+            Button(action: cancel) {
                 Image(systemName: "xmark")
                     .font(.system(size: 16, weight: .medium))
                     .frame(width: 44, height: 44)
                     .background(.white.opacity(0.1), in: Circle())
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Cancel")
         }
@@ -115,9 +134,9 @@ struct EditorView: View {
     }
 
     @ViewBuilder private var undoRedo: some View {
-        Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44) }
+        Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44).contentShape(Rectangle()) }
             .disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.35).accessibilityLabel("Undo")
-        Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44) }
+        Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44).contentShape(Rectangle()) }
             .disabled(!model.canRedo).opacity(model.canRedo ? 1 : 0.35).accessibilityLabel("Redo")
     }
 
@@ -125,7 +144,7 @@ struct EditorView: View {
         Menu {
             Button("Revert to original", role: .destructive) { withAnimation(.smooth) { model.revert() } }
                 .disabled(!model.isEdited)
-        } label: { Image(systemName: "ellipsis.circle").frame(width: 44, height: 44) }
+        } label: { Image(systemName: "ellipsis.circle").frame(width: 44, height: 44).contentShape(Rectangle()) }
         .accessibilityLabel("More")
     }
 
@@ -135,7 +154,16 @@ struct EditorView: View {
         ZStack(alignment: .topLeading) {
             ZStack {
                 if let image = comparing ? (model.neutralImage ?? model.image) : model.image {
+                    // Compare is on the photo only, so it never competes with the controls.
                     Image(uiImage: image).resizable().scaledToFit()
+                        .contentShape(Rectangle())
+                        .onLongPressGesture(minimumDuration: 0.15, maximumDistance: 30) {
+                        } onPressingChanged: { isPressing in
+                            pressing = isPressing
+                            // Show the original only if the finger is still down once it's ready
+                            // (a quick tap used to leave the editor stuck on "Original").
+                            if isPressing { Task { await model.prepareCompare(); comparing = pressing } } else { comparing = false }
+                        }
                 } else if model.failed {
                     ContentUnavailableView("Can't open this file", systemImage: "exclamationmark.triangle",
                                            description: Text("The original couldn't be decoded."))
@@ -156,11 +184,6 @@ struct EditorView: View {
                     .animation(.easeInOut(duration: 0.15), value: comparing)
             }
         }
-        .contentShape(Rectangle())
-        .onLongPressGesture(minimumDuration: 0.15, maximumDistance: 30) {
-        } onPressingChanged: { pressing in
-            if pressing { Task { await model.prepareCompare(); comparing = true } } else { comparing = false }
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Photo, \(model.recipe.look.displayName)")
         .accessibilityAction(named: "Compare with original") {
@@ -173,11 +196,13 @@ struct EditorView: View {
             Image(systemName: "sparkles").foregroundStyle(Theme.accent)
             Text("Updated \(model.recipe.look.displayName) look available").font(.system(size: 13))
             Spacer()
-            Button("Use new version") { withAnimation(.smooth) { model.useNewLookVersion() } }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.accent)
+            Button { withAnimation(.smooth) { model.useNewLookVersion() } } label: {
+                Text("Use new version").frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Theme.accent)
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
+        .padding(.horizontal, 16)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 16).padding(.top, 8)
     }
@@ -234,12 +259,14 @@ struct LookPicker: View {
                         .foregroundStyle(selected ? .black : .white.opacity(0.75))
                         .padding(.horizontal, 18).padding(.vertical, 8)
                         .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.white.opacity(0.08)), in: Capsule())
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(.bottom, 12)
+        .padding(.bottom, 7)
         .animation(.smooth(duration: 0.2), value: selection)
     }
 }
@@ -249,7 +276,7 @@ private struct CropTools: View {
     var compact = false
 
     var body: some View {
-        VStack(spacing: compact ? 12 : 20) {
+        VStack(spacing: compact ? 7 : 15) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(CropPreset.allCases) { preset in
@@ -260,6 +287,8 @@ private struct CropTools: View {
                                 .foregroundStyle(selected ? .black : .white.opacity(0.8))
                                 .padding(.horizontal, 14).padding(.vertical, 8)
                                 .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.white.opacity(0.08)), in: Capsule())
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -289,6 +318,7 @@ private struct CropTools: View {
             Image(systemName: symbol).font(.system(size: 17))
                 .frame(width: 44, height: 44)
                 .background(Color.white.opacity(0.08), in: Circle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -302,6 +332,7 @@ private struct CropTools: View {
             }
             .frame(maxWidth: .infinity, minHeight: 64)
             .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)

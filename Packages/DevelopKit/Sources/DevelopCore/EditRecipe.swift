@@ -89,6 +89,20 @@ public struct CropRect: Codable, Hashable, Sendable {
     public init(x: Double, y: Double, width: Double, height: Double, straighten: Double = 0) {
         self.x = x; self.y = y; self.width = width; self.height = height; self.straighten = straighten
     }
+
+    /// The same region after the image is rotated clockwise by `quarterTurns` × 90°.
+    public func rotated(quarterTurns: Int) -> CropRect {
+        var r = self
+        for _ in 0..<(((quarterTurns % 4) + 4) % 4) {
+            r = CropRect(x: 1 - r.y - r.height, y: r.x, width: r.height, height: r.width, straighten: r.straighten)
+        }
+        return r
+    }
+
+    /// The same region after the image is flipped left to right.
+    public var mirrored: CropRect {
+        CropRect(x: 1 - x - width, y: y, width: width, height: height, straighten: -straighten)
+    }
 }
 
 public struct ImageOrientation: Codable, Hashable, Sendable {

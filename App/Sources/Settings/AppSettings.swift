@@ -32,6 +32,8 @@ final class AppSettings {
     var saveLocation: Bool { didSet { save("saveLocation", saveLocation) } }
     var preserveExposure: Bool { didSet { save("preserveExposure", preserveExposure) } }
     var nightChip: Bool { didSet { save("nightChip", nightChip) } }
+    /// iPhone Duo: mirror the live preview on the outer display for the subject.
+    var subjectPreview: Bool { didSet { save("subjectPreview", subjectPreview) } }
 
     // Export
     var exportFormat: ExportFormat { didSet { save("exportFormat", exportFormat.rawValue) } }
@@ -63,6 +65,7 @@ final class AppSettings {
         saveLocation = bool("saveLocation", false)
         preserveExposure = bool("preserveExposure", false)
         nightChip = bool("nightChip", true)
+        subjectPreview = bool("subjectPreview", true)
         exportFormat = ExportFormat(rawValue: defaults.string(forKey: "exportFormat") ?? "") ?? .heif
         exportQuality = ExportQuality(rawValue: defaults.string(forKey: "exportQuality") ?? "") ?? .high
         exportSize = ExportSize(rawValue: defaults.integer(forKey: "exportSize")) ?? .full
