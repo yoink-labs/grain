@@ -26,7 +26,7 @@ Verified against the iOS 27.2 SDK (Xcode 27.2, 29 Nov 2026): `ArrangementView` +
 | iPhone | Any iPhone that can capture Bayer RAW on at least the 1x camera (iPhone 12 and later in practice). Lenses without RAW use the processed fallback (§6.4). |
 | iPhone Duo | First-class: outer display, inner display flat, inner display half-folded (Seated, Standing), flipped rear-camera selfie. |
 | iPad | The full-screen layout (§4), as on the Duo inner display. Rear camera only where RAW is supported; otherwise processed fallback. |
-| Orientation | Camera UI: the viewfinder stays full screen; the controls take the portrait or landscape arrangement for the screen's shape (§4), and photos follow the device's orientation. Gallery/editor/settings: all orientations. |
+| Orientation | Camera UI: the viewfinder stays full screen; the controls use the bottom bar, or side columns on a short wide screen (a phone held sideways) (§4), and photos follow the device's orientation. Gallery/editor/settings: all orientations. |
 | Language | English first. All strings go in a String Catalog from day one. |
 
 ## 3. Information architecture
@@ -55,7 +55,7 @@ No tab bar. The camera is the app; the gallery is a full-screen cover from the c
 
 ```
 ┌──────────────────────────────┐
-│ ⚡︎  ◷  4:3          ☰   ⚙︎     │  top bar over a soft gradient
+│ ⚡︎  ◷  Full         ☰   ⚙︎     │  top bar over a soft gradient
 │                              │
 │   live viewfinder fills the  │  whole screen is camera: never a
 │   whole screen (selected     │  black bar
@@ -68,15 +68,15 @@ No tab bar. The camera is the app; the gallery is a full-screen cover from the c
 ```
 
 - **The whole screen is camera, like Apple's Camera.** One layout for every screen and orientation (iPhone, Duo outer and inner, portrait and landscape, iPad): the live camera frame fills the screen whenever that hides at most 25% of it (every Duo screen and pose, iPad, 16:9 on phones), and every control floats over it on soft gradients. No control sidebar, no thumbnail sidebar; the last shot is a small overlay button. Only where filling would throw away most of the photo (4:3 or 1:1 on a 19.5:9 phone, 39%) does the frame fit the width, with a blurred, darkened copy of the live feed behind the controls.
-- **What you see is what you get.** The saved photo is exactly the undimmed part of the viewfinder: anything on screen outside the chosen aspect is dimmed, and that crop goes into the photo's recipe (`ViewfinderGeometry.crop`), so the developed photo never shows area the viewfinder didn't. The RAW keeps the full sensor; the crop can be undone in the editor. Preview frames are rotated to the interface orientation, photos to the device's horizon (like the system camera); if the two differ (rotation lock) the crop is rotated into the photo's orientation.
-- **Portrait:** settings across the top, then looks, lenses and last shot · shutter · flip at the bottom. **Landscape:** settings down the leading edge, flip · looks · shutter · last shot down the trailing edge, lenses floating at the bottom centre. Controls stay inside the safe area: the Duo outer display's side strip (status island, camera) takes touches for the system.
-- **Viewfinder** 4:3 by default. 9:16 and 16:9 follow device orientation: holding the phone upright and choosing 16:9 gives a vertical 9:16 photo.
+- **What you see is what you get.** The saved photo is exactly the undimmed part of the viewfinder. The default shape, **Full**, is the whole screen, so nothing is dimmed; a fixed shape (4:3, 3:2, 1:1, 16:9) dims what's outside it. That crop goes into the photo's recipe (`ViewfinderGeometry.crop`), so the developed photo never shows area the viewfinder didn't. The RAW keeps the full sensor; the crop can be undone in the editor. Preview frames are rotated for the screen the viewfinder is on (the rotation coordinator's horizon-level preview angle for the viewfinder's layer: on iPhone Duo the inner display runs a quarter turn from the phone), photos to the device's horizon (like the system camera); if the two differ (rotation lock) the crop is rotated into the photo's orientation.
+- **Bottom bar** (portrait, and big wide screens: the Duo's inner display, iPad): settings across the top, then looks, lenses and last shot · shutter · flip at the bottom, at most 520 pt wide. **Side columns** (a short wide screen: a phone or the Duo's outer display held sideways): settings down the leading edge, flip · looks · shutter · last shot down the trailing edge, lenses floating at the bottom centre. Controls stay inside the safe area: the Duo outer display's side strip (status island, camera) takes touches for the system.
+- **Viewfinder** Full (the screen's shape) by default. Fixed shapes follow device orientation: holding the phone upright and choosing 16:9 gives a vertical 9:16 photo.
 - **Look strip**: three words, centred, the selected one in the accent colour with a small dot. Tap a word, or swipe left/right anywhere on the viewfinder. Each change shows a 0.6 s centred label ("Punch") and a light haptic. The preview changes look on the next frame.
 - **Shutter**: 72 pt ring. Press = capture. Press-and-hold does nothing in v1 (no video, no accidental burst). While a timer runs, the ring becomes a countdown; tap again to cancel.
 - **Last-shot thumbnail**: shows the developed thumbnail (quick develop) within 300 ms of capture, with a subtle "developing" shimmer until the full render is cached.
 - **Lens control**: pills for `.5`, `1×` and the tele factor (e.g. `4×`) for each physical camera present. A lens that cannot capture RAW shows a small "no RAW" glyph; tapping it explains once: "This camera doesn't record RAW on this iPhone. Grain will develop its processed photo instead, with less latitude." It stays usable (processed fallback, §6.4). Front camera via the flip button.
 - **Night chip**: in low light a small moon chip appears at the leading end of the top bar (like the iOS Camera's Night mode button). Tap it to switch to Night; it turns cream while Night is on, and tapping it again goes back to the previous look. It never switches by itself (§7.3).
-- **Top bar**: flash (Off / Auto / On; hidden where flash + RAW is unsupported), timer (Off / 3 s / 10 s), aspect (4:3 / 3:2 / 1:1 / 16:9), **Adjust** (sliders icon, glows when the look is modified), Settings (gear). Burst lives under the timer menu (Off / 3 / 5) to keep the bar short.
+- **Top bar**: flash (Off / Auto / On; hidden where flash + RAW is unsupported), timer (Off / 3 s / 10 s), aspect (Full / 4:3 / 3:2 / 1:1 / 16:9), **Adjust** (sliders icon, glows when the look is modified), Settings (gear). Burst lives under the timer menu (Off / 3 / 5) to keep the bar short.
 - **Exposure and focus**:
   - Tap: focus + expose at that point, show reticle; reticle fades after 2 s.
   - Drag up/down anywhere after a tap (or on the reticle's sun handle): exposure compensation in 1/3 EV steps, ±3 EV (clamped to device range). Value pill shows "+0.7".
@@ -87,7 +87,7 @@ No tab bar. The camera is the app; the gallery is a full-screen cover from the c
 
 ### 4.2 Layout, landscape (phone rotated)
 
-The layout stays in portrait. Icons, the look-strip labels and the thumbnail rotate 90° in place with a spring. The level and aspect masks follow the device orientation (via `AVCaptureDeviceRotationCoordinator`).
+Side columns (§4.1). The level and aspect masks follow the device orientation (via `AVCaptureDeviceRotationCoordinator`).
 
 ### 4.3 Capture feedback
 
@@ -133,7 +133,7 @@ Camera directions come from `AVCaptureDeviceDirectionCoordinator` (one per displ
 |---|---|---|
 | **Closed** | Outer display only, rear cameras face away | The full-screen layout (§4). Identical behaviour. |
 | **Open, portrait** (flat, inner display) | Large, nearly square display | The full-screen layout (§4, §5.2): full-bleed viewfinder, floating controls. |
-| **Open, landscape** | Wide display | The same full-screen layout in landscape. |
+| **Open, landscape** | Wide display | The same full-screen layout with the bottom bar. |
 | **Seated** (half-folded, lower half on a table) | Top half upright, bottom half flat | **Tripod layout** (§5.3) via `ArrangementView` `.split`: viewfinder on the top half; shutter, look picker, timer, burst and last shot on the bottom half. Default timer is suggested (3 s) in this pose. |
 | **Standing** (half-folded tent, outer display toward the user) | Outer display | The full-screen layout (§4) on the outer display, with a larger shutter and the timer pinned visible (hands-free shooting). |
 | **Flipped rear-camera selfie** (open, rotated so the rear cameras face you) | You look at the outer display | **Rear selfie** (§5.5): the outer display, via `CameraCaptureAccessory`, shows a mirrored, graded live preview with a shutter and timer. |
@@ -142,7 +142,7 @@ When the fold is active (`ReservedRegion.Kind.division` with `isActive`), no con
 
 ### 5.2 Duo open and iPad
 
-The same full-screen layout as §4 (portrait or landscape by the screen's shape), not a separate wide layout: the viewfinder fills the inner display edge to edge in both orientations and the controls float over it.
+The same full-screen layout as §4 with the bottom bar (the inner display is big enough in both orientations), not a separate wide layout: the viewfinder fills the inner display edge to edge in both orientations and the controls float over it.
 
 ### 5.3 Seated tripod layout
 
@@ -221,33 +221,43 @@ All looks are our own. Never use trademarked film names in code, UI, metadata or
 
 All looks share one pipeline (ARCHITECTURE §4): scene-linear RAW → (halation) → white balance shift → filmic tone curve (toe + shoulder) → colour in OKLab (split tone, hue-selective shifts, saturation with skin protection) → gamut mapping → (resize) → output sharpening → grain → encode. Each look is a versioned parameter set; editing a look never changes old photos (§9.3).
 
+### 7.0 Direction (v2, 1 Dec 2026)
+
+Cinematic, in the spirit of digital-cinema cameras and digicams: moody, not punchy. Every look
+has muted colour, deep blacks with a slight lift (never blocked), a long soft shoulder so
+highlights never clip, a filmic curve, almost no output sharpening (0.10–0.12) and no
+local-contrast boost; fine grain is optional. v1 (TestFlight 0.1.0 (3) and (4)) is frozen, so
+photos taken with it keep developing the same way; new photos use v2. Before/after sheets:
+`docs/look-tests/compare/` (`look-render compare`).
+
 ### 7.1 Cream (default, daylight)
 
-Sunny and nostalgic. Clearly a look, not a correction.
+Soft and warm.
 
 | Property | Target |
 |---|---|
-| Brightness | stock-camera brightness (+0.75 EV rendering exposure over scene-linear) |
-| White balance | ~11 mired warmer than as-shot, a touch magenta, never green |
-| Black point | matte lift to ~13/255; contrast in the mids (slope 0.20) keeps it from reading as haze |
-| Highlights | long soft shoulder from +0.7 stops, peak ~245/255; clouds and whites turn cream (OKLab b up to 0.035, never yellow), but a bright hazy sky stays off-white rather than beige |
-| Split tone | highlights cream (HSL ~50°, amount 0.02), shadows soft teal (HSL ~195°); skin excluded from both, warm colours in shade excluded from the teal |
-| Colour | greens nudged toward teal, lemon yellows warmed, blues held so skies stay blue under the warm tint; overall saturation −4; density 0.25 |
-| Texture | local contrast 0.10; grain 4 at ISO ≤ 100, +3 per stop; warm halation on bright highlights |
+| Brightness | +0.6 EV rendering exposure |
+| White balance | ~12 mired warmer than as-shot, a touch magenta, never green |
+| Black point | matte lift to ~13/255; low contrast (slope 0.185) |
+| Highlights | long soft shoulder from +0.5 stops, peak ~237/255; no clipping |
+| Split tone | amber highlights (HSL ~50°, amount 0.026), gentle teal shadows (~192°, 0.018); skin excluded |
+| Colour | saturation −18; greens toward olive-teal and −25, yellows toward amber and −20, blues toward teal and −8, reds −8; density 0.3 |
+| Texture | no local contrast, sharpening 0.1; grain 5 at ISO ≤ 100, +3 per stop; light warm halation |
 
-### 7.2 Punch (rich daylight)
+### 7.2 Punch (dramatic)
 
-Vivid and crisp: bolder than the stock camera, never neon.
+Drama from tone, not saturation.
 
 | Property | Target |
 |---|---|
-| Brightness | +0.7 EV rendering exposure |
-| White balance | as-shot, slight cool tint |
-| Black point | ~3/255, clean; shadows open gently (shallower slope for 1.1 stops below mid-gray) so faces in shade against a bright sky aren't crushed |
-| Contrast | strongest of the three (slope 0.27 display units per stop) |
-| Highlights | shoulder from +0.6 stops, peak ~246/255; bright colours keep a little more saturation (hue preservation 0.3) so pale skin in sun isn't bleached |
-| Colour | saturation +28, reds +18, blues +20 and darker, greens +12, oranges −8 (no sunburn); density 0.45 so rich colours read deep, not neon |
-| Texture | local contrast 0.25, sharpening 0.6, no grain at base ISO, no halation |
+| Brightness | +0.6 EV rendering exposure; AE −0.1 EV |
+| White balance | as-shot, slight green-free cool tint |
+| Black point | deep with a small lift (~11/255) |
+| Contrast | strongest of the three (slope 0.23), darker mid-gray (0.44) |
+| Highlights | soft shoulder from +0.4 stops, peak ~240/255; per-channel rolloff desaturates highlights like film |
+| Split tone | teal-steel shadows (HSL ~200°, amount 0.026) against amber highlights (~46°, 0.02) |
+| Colour | saturation −15 but density 0.55, so the colour that's left reads deep; blues toward teal and darker, greens −30 toward teal, reds slightly deeper, yellows −20 |
+| Texture | no local contrast, sharpening 0.12; grain 4 at ISO ≤ 100, +3 per stop; light halation |
 
 ### 7.3 Night (clean low light)
 
@@ -257,11 +267,11 @@ Moody and clean.
 |---|---|
 | Brightness | +0.35 EV: keeps night as night |
 | White balance | ~8 mired cooler than as-shot |
-| Black point | ~2/255: deep, clean blacks; shadow detail held by the toe |
-| Highlights | strongest shoulder (from +0.5 stops): lamps roll off and keep their colour |
-| Colour | cool blue-teal shadows (HSL ~210°, amount 0.016), warm lamp highlights (~42°), lamp ambers +10, sodium-green murk −25; skin fully protected from the cool white balance and shadow tint, including skin in shade; density 0.3 |
+| Black point | ~6/255: deep, with a slight lift so shadows aren't blocked |
+| Highlights | soft shoulder from +0.4 stops, peak ~237/255: lamps roll off and keep their colour |
+| Colour | cool blue-teal shadows (HSL ~205°, amount 0.02), warm lamp highlights (~42°), lamp ambers +8, sodium-green murk −30, saturation −5; skin fully protected; density 0.3 |
 | Noise | stronger luminance NR from the RAW decoder, scaled by ISO |
-| Texture | local contrast 0.12; grain 4 at ISO ≤ 100, +3 per stop; warm halation on the brightest lights |
+| Texture | no local contrast, sharpening 0.12; grain 4 at ISO ≤ 100, +3 per stop; warm halation on the brightest lights |
 | Suggestion | when the scene meters as low light (scene EV₁₀₀ from the exposure auto-exposure chose, `log2(N²/t) − log2(ISO/100)`, at or below 6, held for 2 s), the Night chip (§4.1) fades in; it fades out after the scene stays above EV 7 for 2 s. Daylight (EV 10–15) never shows it. Thresholds are first guesses from fixture EXIF, to tune on device. One tap switches to Night, another goes back. Never switches automatically. Hidden while Night is already the chosen look unless it was picked from the chip. Can be turned off in Settings › Camera. |
 
 ### 7.4 Neutral (internal)

@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreImage
 import DevelopCore
 import Foundation
+import QuartzCore
 
 /// A physical camera the user can pick.
 public struct CameraLens: Hashable, Sendable, Identifiable {
@@ -36,10 +37,12 @@ public struct CaptureCapabilities: Sendable {
 public enum FlashMode: String, Codable, CaseIterable, Sendable { case off, auto, on }
 
 public enum AspectRatio: String, Codable, CaseIterable, Sendable {
+    /// Exactly what the viewfinder shows, edge to edge (the shape of the screen).
+    case full = "Full"
     case fourThree = "4:3", threeTwo = "3:2", square = "1:1", sixteenNine = "16:9"
-    /// Long edge ÷ short edge.
-    public var value: Double {
-        switch self { case .fourThree: 4.0 / 3; case .threeTwo: 1.5; case .square: 1; case .sixteenNine: 16.0 / 9 }
+    /// Long edge ÷ short edge; nil for `.full`, which follows the screen.
+    public var value: Double? {
+        switch self { case .full: nil; case .fourThree: 4.0 / 3; case .threeTwo: 1.5; case .square: 1; case .sixteenNine: 16.0 / 9 }
     }
 }
 
@@ -108,7 +111,7 @@ public struct CaptureRequest: Sendable {
     public var recipe: EditRecipe
     public var burstID: UUID?
     public var aspect: AspectRatio
-    public init(recipe: EditRecipe, burstID: UUID? = nil, aspect: AspectRatio = .fourThree) {
+    public init(recipe: EditRecipe, burstID: UUID? = nil, aspect: AspectRatio = .full) {
         self.recipe = recipe; self.burstID = burstID; self.aspect = aspect
     }
 }
@@ -136,10 +139,17 @@ public struct CapturedPhoto: Sendable {
     }
 }
 
-/// The interface orientation the viewfinder is drawn in. Preview frames are rotated to it, so
-/// they're upright on screen; photos are rotated to the device's horizon (like the system camera).
+/// The interface orientation the viewfinder is drawn in (the mock picks a matching fixture).
 public enum ViewfinderOrientation: String, Sendable {
     case portrait, portraitUpsideDown, landscapeLeft, landscapeRight
+}
+
+/// The layer the viewfinder draws into. The real camera rotates preview frames for whichever
+/// screen that layer is on (`AVCaptureDevice.RotationCoordinator`), so they're upright on the
+/// iPhone Duo's inner display too, where the interface orientation isn't the phone's.
+public struct ViewfinderLayer: @unchecked Sendable {
+    public weak var layer: CALayer?
+    public init(_ layer: CALayer?) { self.layer = layer }
 }
 
 /// Live pipeline counters, for the `-previewDebug` overlay and the no-frames watchdog log.
@@ -179,5 +189,7 @@ public protocol CaptureSource: AnyObject, Sendable {
     func capture(_ request: CaptureRequest) async throws -> CapturedPhoto
     /// The interface orientation the viewfinder is drawn in (see `ViewfinderOrientation`).
     func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async
+    /// The viewfinder's layer, once it's on screen (see `ViewfinderLayer`).
+    func setViewfinderLayer(_ layer: ViewfinderLayer) async
     func diagnostics() async -> CaptureDiagnostics
 }

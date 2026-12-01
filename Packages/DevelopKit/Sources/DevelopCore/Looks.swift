@@ -35,12 +35,15 @@ public enum LookRegistry {
         LookDefinition(id: .cream, version: 1, parameters: cream1),
         LookDefinition(id: .punch, version: 1, parameters: punch1),
         LookDefinition(id: .night, version: 1, parameters: night1),
+        LookDefinition(id: .cream, version: 2, parameters: cream2),
+        LookDefinition(id: .punch, version: 2, parameters: punch2),
+        LookDefinition(id: .night, version: 2, parameters: night2),
     ]
 
     /// Versions that have reached users (TestFlight or App Store). These are frozen:
     /// `RecipeTests` pins their parameter hashes. Add a key here when a build ships.
     /// Until then a version can still be tuned in place.
-    public static let shipped: Set<String> = []
+    public static let shipped: Set<String> = ["neutral@1", "cream@1", "punch@1", "night@1"]   // TestFlight 0.1.0 (3), (4)
 
     public static func latest(_ id: LookID) -> LookDefinition {
         all.filter { $0.id == id }.max { $0.version < $1.version }!
@@ -142,6 +145,88 @@ public enum LookRegistry {
         ),
         texture: .init(grainAmount: 4, grainPerStop: 3, grainSize: 0.3, halationAmount: 22, halationThreshold: 1.8),
         detail: .init(sharpen: 0.45, clarity: 0.12, noiseReductionBase: 0.25, noiseReductionPerStop: 0.12),
+        meteringBias: -0.3
+    )
+
+    // MARK: - v2: cinematic
+    // Moody digital-cinema rendering instead of punchy phone colour: muted colour, deep blacks
+    // with a slight lift, a long soft shoulder so highlights never clip, a filmic curve, almost
+    // no sharpening and no local-contrast boost. Each look keeps its own character.
+
+    // MARK: cream@2 (soft, warm)
+    // Low contrast and warm: amber highlights, a gentle teal in the shadows, greens pulled
+    // toward olive-teal, yellows and blues quieted, skin protected.
+
+    static let cream2 = LookParameters(
+        exposure: 0.6,
+        whiteBalance: .init(mired: 12, tint: 0.8),
+        tone: .init(mid: 0.46, slope: 0.185, black: 0.035, white: 0.93, toe: 1.5, shoulder: 1.3, huePreservation: 0.3, shoulderStart: 0.5, toeStart: 0.8, shadowSlope: 0.16),
+        color: .init(
+            saturation: -0.18,
+            skinProtection: 0.85,
+            skinLightness: 0.01,
+            split: .init(shadowHue: 192, shadowAmount: 0.018, highlightHue: 50, highlightAmount: 0.026, balance: 0.1),
+            bands: [
+                HueBand(hue: 135, width: 45, saturation: -0.25, hueShift: 12),                    // greens → olive-teal, quiet
+                HueBand(hue: 102, width: 28, saturation: -0.2, hueShift: -6),                     // yellows → amber, less lemon
+                HueBand(hue: 255, width: 40, saturation: -0.08, hueShift: -6),                    // blues toward teal, softer
+                HueBand(hue: 25, width: 30, saturation: -0.08),                                   // reds softer
+            ],
+            density: 0.3
+        ),
+        texture: .init(grainAmount: 5, grainPerStop: 3, grainSize: 0.2, halationAmount: 12, halationThreshold: 2.5),
+        detail: .init(sharpen: 0.1, clarity: 0, noiseReductionBase: 0.05, noiseReductionPerStop: 0.08),
+        meteringBias: 0
+    )
+
+    // MARK: punch@2 (dramatic)
+    // Drama from tone, not saturation: deep blacks with a small lift, a strong filmic curve,
+    // colour pulled down overall but kept dense where it is, cool teal-steel shadows against
+    // warm highlights, greens desaturated.
+
+    static let punch2 = LookParameters(
+        exposure: 0.6,
+        whiteBalance: .init(mired: 0, tint: -0.5),
+        tone: .init(mid: 0.44, slope: 0.23, black: 0.03, white: 0.94, toe: 1.6, shoulder: 1.3, huePreservation: 0.25, shoulderStart: 0.4, toeStart: 0.9, shadowSlope: 0.16),
+        color: .init(
+            saturation: -0.15,
+            skinProtection: 0.8,
+            skinLightness: 0,
+            split: .init(shadowHue: 200, shadowAmount: 0.026, highlightHue: 46, highlightAmount: 0.02, balance: 0),
+            bands: [
+                HueBand(hue: 255, width: 40, saturation: -0.05, hueShift: -10, lightness: -0.03),  // blues → deep teal
+                HueBand(hue: 140, width: 45, saturation: -0.3, hueShift: 10),                      // greens muted toward teal
+                HueBand(hue: 25, width: 30, saturation: 0.05, lightness: -0.02),                   // reds deep
+                HueBand(hue: 102, width: 28, saturation: -0.2),                                    // yellows quiet
+            ],
+            density: 0.55
+        ),
+        texture: .init(grainAmount: 4, grainPerStop: 3, grainSize: 0.2, halationAmount: 10, halationThreshold: 2.5),
+        detail: .init(sharpen: 0.12, clarity: 0, noiseReductionBase: 0.04, noiseReductionPerStop: 0.08),
+        meteringBias: -0.1
+    )
+
+    // MARK: night@2 (clean low light, refined)
+    // Night@1's character with the cinematic base: a slight black lift, a softer shoulder on
+    // lamps and signs, a little more teal in the shadows, quieter colour, low sharpening.
+
+    static let night2 = LookParameters(
+        exposure: 0.35,
+        whiteBalance: .init(mired: -8, tint: 0),
+        tone: .init(mid: 0.44, slope: 0.21, black: 0.018, white: 0.93, toe: 1.6, shoulder: 1.2, huePreservation: 0.55, shoulderStart: 0.4, toeStart: 0.9, shadowSlope: 0.17),
+        color: .init(
+            saturation: -0.05,
+            skinProtection: 0.95,
+            skinLightness: 0,
+            split: .init(shadowHue: 205, shadowAmount: 0.02, highlightHue: 42, highlightAmount: 0.018, balance: 0.2),
+            bands: [
+                HueBand(hue: 60, width: 30, saturation: 0.08),                       // lamp ambers rich
+                HueBand(hue: 140, width: 45, saturation: -0.3),                      // no sodium-green murk
+            ],
+            density: 0.3
+        ),
+        texture: .init(grainAmount: 4, grainPerStop: 3, grainSize: 0.3, halationAmount: 20, halationThreshold: 1.8),
+        detail: .init(sharpen: 0.12, clarity: 0, noiseReductionBase: 0.25, noiseReductionPerStop: 0.12),
         meteringBias: -0.3
     )
 }

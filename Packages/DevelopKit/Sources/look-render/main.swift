@@ -21,6 +21,7 @@ usage:
   look-render render  <in.dng> [--look cream|punch|night|neutral] [--size N] [--format jpeg|heif] [--quality Q] [--out FILE]
   look-render contact <dir|files…> [--out DIR] [--tile N] [--crops]
   look-render check   <dir|files…>
+  look-render compare <dir|files…> [--out DIR] [--tile N]   (each look: previous version vs latest, beside Apple's render)
   look-render patch   <in.dng> --at x,y[;x,y…]   (OKLCh of a 4% patch, Apple default vs each look; 0…1, top-left origin)
 """
 
@@ -192,6 +193,42 @@ func contact(_ args: Args) throws {
     if failures > 0 { exit(1) }
 }
 
+/// Before/after sheets for a look update: Apple's render and our neutral develop on top, then
+/// one row per look with its previous version (before) beside the latest (after).
+func compare(_ args: Args) throws {
+    let files = rawFiles(args.positional)
+    guard !files.isEmpty else { print(usage); exit(2) }
+    let outDir = URL(fileURLWithPath: args.options["out"] ?? "docs/look-tests/compare")
+    let tile = Int(args.options["tile"] ?? "") ?? 640
+    var opts = DevelopOptions.screen(tile)
+    opts.cubeSize = 65
+    for file in files {
+        let name = file.deletingPathExtension().lastPathComponent
+        var tiles: [(CGImage, String, String)] = []
+        let (neutral, _) = try developer.develop(.rawFile(file), recipe: recipe(.neutral), options: opts)
+        if let apple = try? developer.appleDefault(.rawFile(file), maxDimension: tile) {
+            tiles.append((try developer.cgImage(apple), "iPhone default (Apple processing)", "benchmark"))
+        } else {
+            tiles.append((try developer.cgImage(neutral), "Our neutral develop", ""))
+        }
+        tiles.append((try developer.cgImage(neutral), "Our neutral develop", "no look"))
+        for look in LookID.userFacing {
+            let latest = LookRegistry.latest(look).version
+            for version in [max(1, latest - 1), latest] {
+                let r = EditRecipe(look: look, lookVersion: version, grainSeed: 1234)
+                let (img, _) = try developer.develop(.rawFile(file), recipe: r, options: opts)
+                let s = try developer.stats(img)
+                let label = "\(look.displayName) · \(version == latest ? "after" : "before") (v\(version))"
+                tiles.append((try developer.cgImage(img), label, String(format: "clip %.1f%%  L %.2f", s.clippedFraction * 100, s.meanLab.x)))
+            }
+        }
+        if let cg = sheet(title: "\(name)   ·   before / after", tiles: tiles, columns: 2) {
+            try write(cg, to: outDir.appendingPathComponent("\(name).jpg"), quality: 0.82)
+        }
+        print("✓ \(name)")
+    }
+}
+
 /// 100% crops from the centre: neutral vs each look, to judge sharpening and grain.
 func crops(_ file: URL, name: String, outDir: URL) throws {
     var tiles: [(CGImage, String, String)] = []
@@ -264,9 +301,11 @@ func check(_ args: Args) throws {
                 if s.clippedFraction > n.clippedFraction + (look == .punch ? 0.015 : 0.005) {
                     problems.append(String(format: "%@ clips %.2f%% more than neutral", look.rawValue, (s.clippedFraction - n.clippedFraction) * 100))
                 }
-                // Looks may shade exposure a little, never by a lot. Night is allowed more on bright
-                // frames: its strong shoulder deliberately holds highlights (lamps) down.
-                let lumaTolerance = look == .night ? 0.12 : 0.08
+                // Looks may shade exposure a little, never by a lot. On very bright frames (the
+                // neutral develop above 0.7 mean luma, usually clipping) every look's soft shoulder
+                // deliberately holds highlights down, and Night's always does (lamps).
+                let bright = n.meanLuma > 0.7
+                let lumaTolerance = look == .night ? (bright ? 0.15 : 0.12) : (bright ? 0.12 : 0.08)
                 if abs(s.meanLuma - n.meanLuma) > lumaTolerance {
                     problems.append(String(format: "%@ mean luma %.3f vs neutral %.3f", look.rawValue, s.meanLuma, n.meanLuma))
                 }
@@ -316,6 +355,7 @@ do {
     switch command {
     case "render": try render(args)
     case "contact": try contact(args)
+    case "compare": try compare(args)
     case "check": try check(args)
     case "probe": probe()
     case "sample": try sample(args)

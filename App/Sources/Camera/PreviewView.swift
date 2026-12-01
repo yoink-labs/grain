@@ -19,9 +19,13 @@ struct PreviewView: UIViewRepresentable {
     /// `.null` = fill the whole view.
     var imageRect: CGRect = .null
     var asMirror = false
+    /// Called with the view's layer whenever it lands on a screen (first shown, fold/unfold):
+    /// the camera rotates preview frames for that screen.
+    var onScreen: (@MainActor (CALayer) -> Void)?
 
     func makeUIView(context: Context) -> MTKView {
-        let view = MTKView(frame: .zero, device: PreviewRenderer.device)
+        let view = ScreenReportingMTKView(frame: .zero, device: PreviewRenderer.device)
+        view.onScreen = onScreen
         view.framebufferOnly = false
         view.colorPixelFormat = .bgra8Unorm
         view.preferredFramesPerSecond = 60
@@ -37,6 +41,14 @@ struct PreviewView: UIViewRepresentable {
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator.imageRect = imageRect
         context.coordinator.asMirror = asMirror
+    }
+
+    final class ScreenReportingMTKView: MTKView {
+        var onScreen: (@MainActor (CALayer) -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { onScreen?(layer) }
+        }
     }
 
     func makeCoordinator() -> PreviewRenderer { PreviewRenderer(frames: frames) }

@@ -64,12 +64,21 @@ struct CameraOverlayLayout: View {
     static let landscapeLeading: CGFloat = 64
     static let landscapeTrailing: CGFloat = 112
     static let landscapeBottom: CGFloat = 64
+    /// The bottom-bar controls stay this wide at most on big screens (Duo inner, iPad), centred.
+    static let bottomControlsMaxWidth: CGFloat = 520
+
+    /// Side columns only for a short, wide screen: a phone (or the Duo's outer display) held
+    /// sideways. Big wide screens (the Duo's inner display held open, iPad) keep the bottom bar,
+    /// like the system camera; there the side columns read as a rotated UI.
+    static func usesSideControls(_ size: CGSize) -> Bool {
+        size.width > size.height && size.height < 560
+    }
 
     var body: some View {
         let camera = app.camera
         GeometryReader { proxy in
             let size = proxy.size
-            let landscape = size.width > size.height
+            let landscape = Self.usesSideControls(size)
             ZStack(alignment: .topLeading) {
                 Viewfinder(camera: camera, band: band(size, landscape: landscape),
                            clearInsets: clearInsets(landscape: landscape))
@@ -100,7 +109,8 @@ struct CameraOverlayLayout: View {
     }
 }
 
-/// Portrait: settings across the top, looks · lenses · last shot / shutter / flip at the bottom.
+/// Bottom bar (portrait, and big wide screens): settings across the top, looks · lenses ·
+/// last shot / shutter / flip at the bottom.
 struct PortraitControls: View {
     let camera: CameraModel
     @Binding var showGallery: Bool
@@ -135,6 +145,7 @@ struct PortraitControls: View {
                     }
                     .padding(.horizontal, 28)
                 }
+                .frame(maxWidth: CameraOverlayLayout.bottomControlsMaxWidth)
                 .padding(.bottom, insets.bottom + 8)
             }
             // Controls stay inside the safe area: at the bottom of the Duo outer display's side

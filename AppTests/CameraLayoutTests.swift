@@ -18,6 +18,16 @@ struct CameraLayoutTests {
                                         fold: CGRect(x: 402, y: 0, width: 16, height: 760)) == .fullScreen)
     }
 
+    /// Side columns only for a phone held sideways; the Duo's wide inner display and iPad keep
+    /// the bottom bar (side columns there read as a UI turned 90°).
+    @Test func onlyShortWideScreensUseSideControls() {
+        #expect(CameraOverlayLayout.usesSideControls(CGSize(width: 874, height: 402)))    // iPhone landscape
+        #expect(CameraOverlayLayout.usesSideControls(CGSize(width: 678, height: 466)))    // Duo outer landscape
+        #expect(!CameraOverlayLayout.usesSideControls(CGSize(width: 951, height: 669)))   // Duo inner, wide
+        #expect(!CameraOverlayLayout.usesSideControls(CGSize(width: 1376, height: 1032))) // iPad landscape
+        #expect(!CameraOverlayLayout.usesSideControls(CGSize(width: 669, height: 951)))   // Duo inner, tall
+    }
+
     @Test func halfFoldedWithHorizontalFoldIsTripod() {
         let size = CGSize(width: 820, height: 760)
         let fold = CGRect(x: 0, y: 372, width: 820, height: 16)
@@ -40,12 +50,16 @@ struct ViewfinderGeometryTests {
         CGSize(width: 1032, height: 1376),                                  // iPad
     ]
 
+    /// The Duo screens fill edge to edge, and with the default Full shape the photo is the
+    /// whole screen: nothing is dimmed, so no band sits under the controls.
     @Test func duoScreensAreFullBleedInEveryOrientation() {
         for screen in Self.screens.prefix(4) {
             let frameAspect = screen.width > screen.height ? 4.0 / 3 : 3.0 / 4
-            let g = ViewfinderGeometry(screen: screen, frameAspect: frameAspect, aspect: 4.0 / 3)
+            let g = ViewfinderGeometry(screen: screen, frameAspect: frameAspect, aspect: AspectRatio.full.value)
+            let bounds = CGRect(origin: .zero, size: screen)
             #expect(g.fills, "\(screen)")
-            #expect(g.image.contains(CGRect(origin: .zero, size: screen)), "camera frame covers every point of \(screen)")
+            #expect(g.image.contains(bounds), "camera frame covers every point of \(screen)")
+            #expect(g.photo == bounds, "nothing dimmed on \(screen)")
         }
     }
 
@@ -64,7 +78,9 @@ struct ViewfinderGeometryTests {
                 let crop = g.crop ?? CropRect(x: 0, y: 0, width: 1, height: 1)
                 let saved = CGSize(width: crop.width * pixels.width, height: crop.height * pixels.height)
                 let long = max(saved.width, saved.height), short = min(saved.width, saved.height)
-                #expect(abs(long / short - aspect.value) < 0.002, "\(screen) \(aspect): \(saved)")
+                let visible = g.image.intersection(CGRect(origin: .zero, size: screen))
+                let expected = aspect.value ?? max(visible.width, visible.height) / min(visible.width, visible.height)
+                #expect(abs(long / short - expected) < 0.002, "\(screen) \(aspect): \(saved)")
                 #expect(abs(g.image.minX + crop.x * g.image.width - g.photo.minX) < 0.01)
                 #expect(abs(g.image.minY + crop.y * g.image.height - g.photo.minY) < 0.01)
                 #expect(abs(crop.width * g.image.width - g.photo.width) < 0.01)

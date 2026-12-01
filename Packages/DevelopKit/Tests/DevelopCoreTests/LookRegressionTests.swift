@@ -97,9 +97,11 @@ struct LookRegressionTests {
         func blackOut(_ id: LookID) -> Double {
             ColorMath.encodeSRGB(LookEngine(LookRegistry.latest(id).parameters).apply(RGB(repeating: 0)).max()) * 255
         }
+        // v2 (cinematic): every look keeps a slight lift so blacks are deep but never blocked;
+        // Cream is the most matte, Night the deepest.
         #expect((9...16).contains(blackOut(.cream)), "cream black \(blackOut(.cream))")
-        #expect((3...8).contains(blackOut(.punch)), "punch black \(blackOut(.punch))")
-        #expect((2...6).contains(blackOut(.night)), "night black \(blackOut(.night))")
+        #expect((8...14).contains(blackOut(.punch)), "punch black \(blackOut(.punch))")
+        #expect((4...9).contains(blackOut(.night)), "night black \(blackOut(.night))")
     }
 
     @Test("Output always lands in gamut", arguments: looks)

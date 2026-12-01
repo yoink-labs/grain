@@ -88,7 +88,7 @@ final class CameraModel {
     var flash: FlashMode = .off
     var timer: TimerSetting = .off
     var burst: BurstSetting = .off
-    var aspect: AspectRatio = .fourThree
+    var aspect: AspectRatio = .full
     var exposureBias: Double = 0
     var showGrid: Bool {
         get { settings.showGrid }
@@ -251,9 +251,15 @@ final class CameraModel {
         await source.stop()
     }
 
-    /// The viewfinder's interface orientation (preview frames are rotated to it).
+    /// The viewfinder's interface orientation (the mock picks a fixture to match).
     func setInterfaceOrientation(_ orientation: ViewfinderOrientation) {
         Task { await source.setInterfaceOrientation(orientation) }
+    }
+
+    /// The viewfinder's layer landed on a screen: preview frames are rotated for that screen.
+    func setViewfinderLayer(_ layer: CALayer) {
+        let ref = ViewfinderLayer(layer)
+        Task { await source.setViewfinderLayer(ref) }
     }
 
     /// Every 2 s: reports the viewfinder watchdog's recoveries (a stalled preview) to Sentry,

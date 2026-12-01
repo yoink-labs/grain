@@ -25,7 +25,7 @@ struct Viewfinder: View {
                                width: bounds.width - clearInsets.leading - clearInsets.trailing,
                                height: bounds.height - clearInsets.top - clearInsets.bottom).intersection(photo)
             ZStack(alignment: .topLeading) {
-                PreviewView(frames: camera.frames, imageRect: geometry.image)
+                PreviewView(frames: camera.frames, imageRect: geometry.image) { camera.setViewfinderLayer($0) }
                 // Outside the photo: still live, but dimmed, because it won't be in the picture.
                 OutsidePhotoMask(photo: photo)
                     .fill(.black.opacity(0.5), style: FillStyle(eoFill: true))
