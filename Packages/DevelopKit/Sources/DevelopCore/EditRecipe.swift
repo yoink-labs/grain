@@ -98,11 +98,6 @@ public struct CropRect: Codable, Hashable, Sendable {
         }
         return r
     }
-
-    /// The same region after the image is flipped left to right.
-    public var mirrored: CropRect {
-        CropRect(x: 1 - x - width, y: y, width: width, height: height, straighten: -straighten)
-    }
 }
 
 public struct ImageOrientation: Codable, Hashable, Sendable {
@@ -121,6 +116,10 @@ public struct EditRecipe: Codable, Hashable, Sendable {
     public var lookVersion: Int
     public var adjustments: Adjustments
     public var crop: CropRect?
+    /// The viewfinder's framing when the photo was taken (what you saw is what you got): the
+    /// crop "as shot", so it doesn't count as an edit and Revert goes back to it. Nil for
+    /// imports and photos taken before it was recorded.
+    public var shotCrop: CropRect?
     public var orientation: ImageOrientation
     public var grainSeed: UInt32
     public var sharpen: SharpenLevel
@@ -138,6 +137,12 @@ public struct EditRecipe: Codable, Hashable, Sendable {
         self.grainSeed = grainSeed
         self.sharpen = sharpen
         self.noiseReduction = noiseReduction
+    }
+
+    /// Changed since it was shot (or imported); a change of look alone doesn't count.
+    public var isEdited: Bool {
+        !adjustments.isZero || crop != shotCrop || orientation != ImageOrientation()
+            || sharpen != .standard || noiseReduction != .auto
     }
 
     /// The look definition this recipe was made with.

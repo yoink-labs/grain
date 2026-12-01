@@ -1,3 +1,4 @@
+import AVFoundation
 import CaptureKit
 import DevelopCore
 import SwiftUI
@@ -55,7 +56,7 @@ struct Viewfinder: View {
                     CameraAccessCard()
                         .frame(width: bounds.width, height: bounds.height)
                 }
-                if CameraModel.previewDebug {
+                if LaunchFlags.previewDebug {
                     PreviewDebugOverlay(camera: camera, geometry: geometry)
                         .padding(.top, clearInsets.top + 8)
                         .padding(.leading, clearInsets.leading + 8)
@@ -121,18 +122,24 @@ private struct OutsidePhotoMask: Shape {
     }
 }
 
-/// Camera access is off: say so instead of a black viewfinder.
+/// Camera access is off: say so instead of a black viewfinder. Restricted access (Screen Time,
+/// device management) can't be changed from the app's Settings page, so there's no button.
 private struct CameraAccessCard: View {
+    private let restricted = AVCaptureDevice.authorizationStatus(for: .video) == .restricted
+
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "camera.fill").font(.system(size: 28)).foregroundStyle(Theme.accent)
-            Text("Camera access is off").font(.system(size: 17, weight: .semibold))
-            Text("Allow camera access in Settings to take photos.")
+            Text(restricted ? "Camera is restricted" : "Camera access is off").font(.system(size: 17, weight: .semibold))
+            Text(restricted ? "Camera use is limited on this iPhone by Screen Time or its administrator."
+                            : "Allow camera access in Settings to take photos.")
                 .font(.system(size: 14)).foregroundStyle(Theme.secondaryText)
-            PrimaryButton(title: "Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            if !restricted {
+                PrimaryButton(title: "Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .frame(width: 220)
             }
-            .frame(width: 220)
         }
         .foregroundStyle(.white)
         .multilineTextAlignment(.center)
@@ -140,18 +147,19 @@ private struct CameraAccessCard: View {
     }
 }
 
-/// `-previewDebug`: why the viewfinder does or doesn't have frames.
+/// `-previewDebug` (Debug builds): why the viewfinder does or doesn't have frames.
 private struct PreviewDebugOverlay: View {
     let camera: CameraModel
     let geometry: ViewfinderGeometry
+    @State private var d: CaptureDiagnostics?
+    @State private var r: (frames: Int, rendered: Int, detail: String) = (0, 0, "")
+
     var body: some View {
-        let d = camera.diagnostics
-        let r = camera.rendererCounts
         let lines = [
             "session \(d.map { $0.sessionRunning ? "running" : "stopped" } ?? "?")\(d?.interrupted.map { " (\($0))" } ?? "")",
             "camera frames \(d?.framesDelivered ?? 0)  dropped \(d?.framesDropped ?? 0) \(d?.lastDropReason ?? "")",
             "last frame \(d?.lastFrameAge.map { String(format: "%.2fs ago", $0) } ?? "never")  \(Int(d?.bufferSize.width ?? 0))×\(Int(d?.bufferSize.height ?? 0))",
-            "looked \(r.frames)  drawn \(r.rendered)  \(r.renderFailure ?? "")",
+            "looked \(r.frames)  drawn \(r.rendered)  \(r.detail)",
             "recoveries \(d?.recoveries ?? 0)  \(d?.lastIssue ?? "")",
             "fills \(geometry.fills)  crop \(geometry.crop.map { String(format: "%.3f,%.3f %.3f×%.3f", $0.x, $0.y, $0.width, $0.height) } ?? "none")",
         ]
@@ -161,6 +169,13 @@ private struct PreviewDebugOverlay: View {
             .padding(6)
             .background(.black.opacity(0.7))
             .allowsHitTesting(false)
+            .task {
+                while !Task.isCancelled {
+                    d = await camera.source.diagnostics()
+                    r = camera.frames.counts
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
     }
 }
 
@@ -450,12 +465,10 @@ struct LookStrip: View {
 
 struct LensPills: View {
     let camera: CameraModel
-    var axis: Axis = .horizontal
 
     var body: some View {
         let back = camera.lenses.filter { $0.position == .back }
-        let layout = axis == .horizontal ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
-        layout {
+        HStack(spacing: 4) {
             ForEach(back) { lens in
                 let selected = lens.id == camera.lensID
                 Button { camera.selectLens(lens.id) } label: {
@@ -464,6 +477,7 @@ struct LensPills: View {
                         .foregroundStyle(selected ? Theme.accent : .white.opacity(0.8))
                         .frame(width: 38, height: 38)
                         .background(.white.opacity(selected ? 0.16 : 0.08), in: Circle())
+                        .tapTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Lens \(lens.label)\(lens.supportsRAW ? "" : ", no RAW")")

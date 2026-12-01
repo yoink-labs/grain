@@ -75,7 +75,7 @@ final class AppSettings {
         retention = RetentionPolicy(rawValue: defaults.string(forKey: "retention") ?? "") ?? .keepForever
         backUpOriginals = bool("backUpOriginals", true)
         crashReports = bool(CrashReporting.enabledKey, true)
-        onboardingDone = bool("onboardingDone", false) || ProcessInfo.processInfo.arguments.contains("-skipOnboarding")
+        onboardingDone = bool("onboardingDone", false) || LaunchFlags.skipOnboarding
     }
 
     private func save(_ key: String, _ value: Any) { defaults.set(value, forKey: key) }

@@ -40,7 +40,6 @@ public final class MockCaptureSource: CaptureSource {
     private let frameRate: Double
     private let chart: CIImage
     /// Exposure of the first fixture (nil for the generated chart).
-    private let previewMetering: Metering?
     private let meterings: [Metering?]
     /// Whether each fixture is upright portrait (EXIF orientation 5–8).
     private let portrait: [Bool]
@@ -67,7 +66,6 @@ public final class MockCaptureSource: CaptureSource {
             return (5...8).contains(o)
         }
         meterings = fixtures.map(Metering.init(contentsOf:))
-        previewMetering = meterings.first ?? nil
         chart = MockCaptureSource.testChart()
         if let first = Self.developPreview(fixtures.first) { state.withLock { $0.previews[0] = first } }
     }
@@ -161,14 +159,14 @@ public final class MockCaptureSource: CaptureSource {
         }
         let url = fixtures[index % fixtures.count]
         let data = try Data(contentsOf: url)
-        let metering = Metering(contentsOf: url)
+        let metering = meterings[index % fixtures.count]
         return CapturedPhoto(data: data, kind: .bayerRAW, fileExtension: url.pathExtension.lowercased(),
                              lensLabel: lens.label, iso: metering?.iso, exposureDuration: metering?.exposureDuration)
     }
 
-    /// The preview fixture's exposure as the mock reports it with every frame.
+    /// The first fixture's exposure, as the mock reports it with that fixture's frames.
     public var previewSceneEV100: Double? {
-        previewMetering.map { SceneLight.ev100(iso: $0.iso, exposureDuration: $0.exposureDuration, aperture: $0.aperture) }
+        (meterings.first ?? nil).map { SceneLight.ev100(iso: $0.iso, exposureDuration: $0.exposureDuration, aperture: $0.aperture) }
     }
 
     /// Exposure recorded in a RAW file's EXIF.

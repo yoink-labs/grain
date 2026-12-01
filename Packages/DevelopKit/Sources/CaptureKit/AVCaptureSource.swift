@@ -2,7 +2,6 @@
 import AVFoundation
 import CoreImage
 import Foundation
-import ImageIO
 import os
 
 /// The real camera (ARCHITECTURE §3.2, SPEC §6), built on AVFoundation.
@@ -63,6 +62,8 @@ actor CameraController {
     private var interfaceOrientation: ViewfinderOrientation?
     private var interruption: String?
     private var recoveries = 0
+    /// Which no-frames step comes next: re-attach the video output (even) or restart (odd).
+    private var noFramesStep = 0
     private var lastIssue: String?
     private var lastRecovery: TimeInterval = 0
     private var watchdog: Task<Void, Never>?
@@ -151,9 +152,15 @@ actor CameraController {
         observeSession()
         wantsRunning = true
         restartAttempted = false
+        // A stale interruption (its end notification missed while stopped) would keep the
+        // watchdog off for good; a live one is re-reported by the session.
+        interruption = nil
         if !session.isRunning { session.startRunning() }
         log.info("session started: running \(self.session.isRunning), interrupted \(self.session.isInterrupted)")
-        guard session.isRunning || session.isInterrupted else { throw CaptureError.unavailable("session did not start") }
+        guard session.isRunning || session.isInterrupted else {
+            wantsRunning = false   // nothing may restart it behind the caller's back
+            throw CaptureError.unavailable("session did not start")
+        }
         startWatchdog()
     }
 
@@ -174,7 +181,11 @@ actor CameraController {
         // prompts out of turn), and the session would stay empty until relaunch.
         guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
         if input == nil || new.lensID != old.lensID {
-            try configureSession()
+            do { try configureSession() } catch {
+                // Keep describing the camera that's actually in use, so a retry isn't skipped.
+                configuration = old
+                throw error
+            }
         } else if new.lookMeteringBias != old.lookMeteringBias {
             applyExposureBias()
         }
@@ -220,11 +231,6 @@ actor CameraController {
                 lastIssue = "video output rejected"
             }
         }
-        // Mirroring is done by the preview view for the front camera, never in the buffers.
-        if let connection = videoOutput.connection(with: .video), connection.isVideoMirroringSupported {
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = false
-        }
         session.commitConfiguration()
 
         // Pick the RAW format for this lens (formats only update after commit).
@@ -248,6 +254,11 @@ actor CameraController {
         videoOutput.alwaysDiscardsLateVideoFrames = true
         videoOutput.setSampleBufferDelegate(frames, queue: videoQueue)
         session.addOutput(videoOutput)
+        // Mirroring is done by the preview view for the front camera, never in the buffers.
+        if let connection = videoOutput.connection(with: .video), connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = false
+        }
     }
 
     private func resolveDevice(_ id: String?) -> AVCaptureDevice? {
@@ -368,7 +379,8 @@ actor CameraController {
     func focusAndExpose(at point: CGPoint, lock: Bool) {
         guard let device = input?.device else { return }
         let mirrored = device.position == .front
-        let devicePoint = CameraGeometry.devicePoint(fromPreview: point, rotationAngle: captureAngle, mirrored: mirrored)
+        // The tap is in preview-frame coordinates, which are rotated by `previewAngle`.
+        let devicePoint = CameraGeometry.devicePoint(fromPreview: point, rotationAngle: previewAngle, mirrored: mirrored)
         lockTask?.cancel()
         do {
             try device.lockForConfiguration()
@@ -512,7 +524,8 @@ actor CameraController {
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                await self?.checkFrames()
+                guard let self else { return }
+                await checkFrames()
             }
         }
     }
@@ -524,21 +537,18 @@ actor CameraController {
         if !session.isRunning {
             note("session stopped while the camera is on; restarting")
             lastRecovery = now
+            recoveries += 1
             session.startRunning()
             return
         }
         let stats = frames.stats()
         guard stats.subscribers > 0, let age = stats.lastFrameAge ?? stats.ageSinceReset, age > 2 else { return }
         lastRecovery = now
-        if recoveries % 2 == 0 {
+        if noFramesStep % 2 == 0 {
             note("no preview frames for \(String(format: "%.1f", age))s (delivered \(stats.delivered), dropped \(stats.dropped) \(stats.lastDropReason ?? "-")); re-attaching video output")
             session.beginConfiguration()
             session.removeOutput(videoOutput)
             if session.canAddOutput(videoOutput) { addVideoOutput() } else { log.fault("video output can't be re-added") }
-            if let connection = videoOutput.connection(with: .video), connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = false
-            }
             session.commitConfiguration()
             applyRotation(captureAngle)
         } else {
@@ -547,6 +557,7 @@ actor CameraController {
             session.startRunning()
         }
         frames.resetClock()
+        noFramesStep += 1
         recoveries += 1
     }
 
@@ -568,145 +579,6 @@ actor CameraController {
         d.recoveries = recoveries
         d.lastIssue = lastIssue
         return d
-    }
-}
-
-// MARK: - Photo delegate
-
-/// One per capture. Resumes its continuation exactly once: with the photo when the capture
-/// finishes, or with an error.
-final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
-    private let kind: CapturedPhoto.Kind
-    private let fileExtension: String
-    private let lensLabel: String
-    private let quarterTurnsFromPreview: Int
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<CapturedPhoto, Error>?
-    private var result: CapturedPhoto?
-    private var failure: Error?
-
-    init(kind: CapturedPhoto.Kind, fileExtension: String, lensLabel: String, quarterTurnsFromPreview: Int,
-         continuation: CheckedContinuation<CapturedPhoto, Error>) {
-        self.kind = kind
-        self.fileExtension = fileExtension
-        self.lensLabel = lensLabel
-        self.quarterTurnsFromPreview = quarterTurnsFromPreview
-        self.continuation = continuation
-    }
-
-    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        let exif = photo.metadata[kCGImagePropertyExifDictionary as String] as? [String: Any]
-        let iso = (exif?[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.doubleValue
-        let duration = (exif?[kCGImagePropertyExifExposureTime as String] as? NSNumber)?.doubleValue
-        let data = error == nil ? photo.fileDataRepresentation() : nil
-        lock.withLock {
-            if let error { failure = error; return }
-            guard let data else { failure = CaptureError.captureFailed("no photo data"); return }
-            result = CapturedPhoto(data: data, kind: kind, fileExtension: fileExtension, captureDate: Date(),
-                                   lensLabel: lensLabel, iso: iso, exposureDuration: duration,
-                                   quarterTurnsFromPreview: quarterTurnsFromPreview)
-        }
-    }
-
-    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
-        let (continuation, outcome): (CheckedContinuation<CapturedPhoto, Error>?, Result<CapturedPhoto, Error>) = lock.withLock {
-            defer { self.continuation = nil }
-            if let error { return (self.continuation, .failure(CaptureError.captureFailed(error.localizedDescription))) }
-            if let failure { return (self.continuation, .failure(CaptureError.captureFailed(failure.localizedDescription))) }
-            if let result { return (self.continuation, .success(result)) }
-            return (self.continuation, .failure(CaptureError.captureFailed("no photo")))
-        }
-        continuation?.resume(with: outcome)
-    }
-}
-
-// MARK: - Preview frames
-
-/// Receives video frames on the video queue and fans them out to preview streams. Each frame
-/// is tagged with the camera that produced it (from its connection), and counted.
-final class FrameHub: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-    struct Stats {
-        var subscribers = 0
-        var delivered = 0
-        var dropped = 0
-        var lastDropReason: String?
-        var lastFrameAge: Double?
-        /// Seconds since the clock was last reset (start or recovery), for "no frame yet".
-        var ageSinceReset: Double?
-        var bufferSize: CGSize = .zero
-    }
-
-    private let lock = NSLock()
-    private let log = Logger(subsystem: "dev.yoinklabs.camera", category: "frames")
-    private var continuations: [UUID: AsyncStream<PreviewFrame>.Continuation] = [:]
-    private var delivered = 0
-    private var dropped = 0
-    private var lastDropReason: String?
-    private var lastFrame: TimeInterval?
-    private var clockReset = ProcessInfo.processInfo.systemUptime
-    private var bufferSize: CGSize = .zero
-
-    func makeStream() -> AsyncStream<PreviewFrame> {
-        let id = UUID()
-        let (stream, continuation) = AsyncStream<PreviewFrame>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        lock.withLock {
-            continuations[id] = continuation
-            clockReset = ProcessInfo.processInfo.systemUptime
-        }
-        continuation.onTermination = { [weak self] _ in
-            self?.lock.withLock { _ = self?.continuations.removeValue(forKey: id) }
-        }
-        return stream
-    }
-
-    func stats() -> Stats {
-        let now = ProcessInfo.processInfo.systemUptime
-        return lock.withLock {
-            Stats(subscribers: continuations.count, delivered: delivered, dropped: dropped, lastDropReason: lastDropReason,
-                  lastFrameAge: lastFrame.map { now - max($0, clockReset) }, ageSinceReset: now - clockReset,
-                  bufferSize: bufferSize)
-        }
-    }
-
-    func resetClock() { lock.withLock { clockReset = ProcessInfo.processInfo.systemUptime } }
-
-    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let size = CGSize(width: CVPixelBufferGetWidth(pixelBuffer), height: CVPixelBufferGetHeight(pixelBuffer))
-        let (targets, first) = lock.withLock { () -> ([AsyncStream<PreviewFrame>.Continuation], Bool) in
-            delivered += 1
-            lastFrame = ProcessInfo.processInfo.systemUptime
-            let first = bufferSize != size
-            bufferSize = size
-            return (Array(continuations.values), first)
-        }
-        if first { log.info("preview buffers \(Int(size.width))×\(Int(size.height))") }
-        guard !targets.isEmpty else { return }
-        // The device that produced this frame (not the one selected since): exposure info and
-        // the lens tag both come from it. Exposure properties are KVO-observable, safe anywhere.
-        let device = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device
-        let duration = device.map { CMTimeGetSeconds($0.exposureDuration) }
-        let frame = PreviewFrame(image: CIImage(cvPixelBuffer: pixelBuffer),
-                                 timestamp: CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer)),
-                                 exposureDuration: duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
-                                 iso: device.map { Double($0.iso) },
-                                 aperture: device.map { Double($0.lensAperture) },
-                                 lensID: device?.uniqueID,
-                                 isFrontFacing: device?.position == .front)
-        for continuation in targets { continuation.yield(frame) }
-    }
-
-    func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        let reason = CMGetAttachment(sampleBuffer, key: kCMSampleBufferAttachmentKey_DroppedFrameReason, attachmentModeOut: nil) as? String
-        let count = lock.withLock { () -> Int in
-            dropped += 1
-            lastDropReason = reason
-            return dropped
-        }
-        // Late frames are normal under load; a steady stream of drops is what starves the viewfinder.
-        if count == 1 || count % 300 == 0 {
-            log.info("preview frames dropped: \(count) (\(reason ?? "unknown", privacy: .public))")
-        }
     }
 }
 #endif

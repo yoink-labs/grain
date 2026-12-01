@@ -25,8 +25,8 @@ Verified against the iOS 27.2 SDK (Xcode 27.2, 29 Nov 2026): `ArrangementView` +
 | OS | iOS / iPadOS 18.0+. Duo features need iOS 27.1. The RAW 9 decoder is used on iOS 27+, with a fallback to the newest decoder in `supportedDecoderVersions`. |
 | iPhone | Any iPhone that can capture Bayer RAW on at least the 1x camera (iPhone 12 and later in practice). Lenses without RAW use the processed fallback (§6.4). |
 | iPhone Duo | First-class: outer display, inner display flat, inner display half-folded (Seated, Standing), flipped rear-camera selfie. |
-| iPad | Wide layout (same as the Duo inner display). Rear camera only where RAW is supported; otherwise processed fallback. |
-| Orientation | Camera UI: controls rotate in place (icons counter-rotate), layout stays put, as in Apple Camera. Gallery/editor/settings: all orientations. |
+| iPad | The full-screen layout (§4), as on the Duo inner display. Rear camera only where RAW is supported; otherwise processed fallback. |
+| Orientation | Camera UI: the viewfinder stays full screen; the controls take the portrait or landscape arrangement for the screen's shape (§4), and photos follow the device's orientation. Gallery/editor/settings: all orientations. |
 | Language | English first. All strings go in a String Catalog from day one. |
 
 ## 3. Information architecture
@@ -131,18 +131,18 @@ Camera directions come from `AVCaptureDeviceDirectionCoordinator` (one per displ
 
 | Pose | What the person sees | Grain layout |
 |---|---|---|
-| **Closed** | Outer display only, rear cameras face away | The compact phone layout (§4). Identical behaviour. |
+| **Closed** | Outer display only, rear cameras face away | The full-screen layout (§4). Identical behaviour. |
 | **Open, portrait** (flat, inner display) | Large, nearly square display | The full-screen layout (§4, §5.2): full-bleed viewfinder, floating controls. |
 | **Open, landscape** | Wide display | The same full-screen layout in landscape. |
 | **Seated** (half-folded, lower half on a table) | Top half upright, bottom half flat | **Tripod layout** (§5.3) via `ArrangementView` `.split`: viewfinder on the top half; shutter, look picker, timer, burst and last shot on the bottom half. Default timer is suggested (3 s) in this pose. |
-| **Standing** (half-folded tent, outer display toward the user) | Outer display | Compact layout on the outer display, with a larger shutter and the timer pinned visible (hands-free shooting). |
+| **Standing** (half-folded tent, outer display toward the user) | Outer display | The full-screen layout (§4) on the outer display, with a larger shutter and the timer pinned visible (hands-free shooting). |
 | **Flipped rear-camera selfie** (open, rotated so the rear cameras face you) | You look at the outer display | **Rear selfie** (§5.5): the outer display, via `CameraCaptureAccessory`, shows a mirrored, graded live preview with a shutter and timer. |
 
 When the fold is active (`ReservedRegion.Kind.division` with `isActive`), no control, text or the focus reticle may sit inside the division region; the viewfinder image may cross it only in flat poses.
 
 ### 5.2 Duo open and iPad
 
-The same full-screen layout as §4 (portrait or landscape by the screen's shape), not a separate wide layout: the viewfinder fills the inner display edge to edge in both orientations and the controls float over it. (TestFlight 0.1.0 (3) had a control rail and a filmstrip column that boxed the 4:3 frame into the middle; both are gone.)
+The same full-screen layout as §4 (portrait or landscape by the screen's shape), not a separate wide layout: the viewfinder fills the inner display edge to edge in both orientations and the controls float over it.
 
 ### 5.3 Seated tripod layout
 
@@ -158,7 +158,7 @@ The same full-screen layout as §4 (portrait or landscape by the screen's shape)
 └───────────────────────────┘
 ```
 
-- Built with `ArrangementView(primary: viewfinder, secondary: controls).arrangementViewStyle(.split)`. When the device unfolds, the same view tree reflows into the wide layout without restarting the session.
+- Built with `ArrangementView(primary: viewfinder, secondary: controls).arrangementViewStyle(.split)`. When the device unfolds, the same view tree reflows into the full-screen layout without restarting the session.
 - Volume buttons and a Bluetooth/remote shutter (via `AVCaptureEventInteraction`) work here too.
 
 ### 5.4 Duo-only features
@@ -370,6 +370,7 @@ The extension shares the camera and develop code with the app (shared package) a
 - **Crash and error reporting: Sentry** (Yoink Labs org, one project for this app, free plan). Errors and crashes only: no performance tracing, no profiling, no session replay, no screenshots or view hierarchy, no default PII (`sendDefaultPii = false`), no user id, no app-hang reports (to stay inside the free plan). Runs only in Release builds on a real device (TestFlight); never in Debug or the Simulator.
 - The DSN is injected at build time and is never committed; with an empty DSN the SDK is not started (local and CI builds without it work the same).
 - Breadcrumbs are kept to app events we write ourselves (look change, capture started/finished, develop failed, pose change), never file names, locations or photo contents.
+- One warning event per launch at most for a stalled viewfinder (the watchdog had to recover it) or a failed preview render, with the pipeline counters only, so a blank viewfinder in the field leaves a trace.
 - **App Store privacy label**: Diagnostics → Crash Data and Other Diagnostic Data, not linked to the user, not used for tracking. Everything else: not collected. The privacy manifest declares the Sentry SDK and required-reason APIs.
 - Settings › Privacy has a "Send crash reports" switch (§10).
 

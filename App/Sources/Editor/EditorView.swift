@@ -30,7 +30,7 @@ struct EditorView: View {
         GeometryReader { proxy in
             let compact = proxy.size.height < Self.compactHeight
             // A reserved side strip (Duo outer display) holds the editor's actions.
-            let usesRail = proxy.safeAreaInsets.trailing >= CompactFrame.railMinInset
+            let usesRail = proxy.safeAreaInsets.trailing >= OcclusionReader.sideStripMinWidth
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     if !usesRail { topBar }
@@ -51,9 +51,9 @@ struct EditorView: View {
             .padding(.trailing, usesRail ? -proxy.safeAreaInsets.trailing : 0)
             .task {
                 let photo = model.photo
-                let app = self.app, store = app.store
+                let app = self.app
                 model.save = { recipe in await app.updateRecipe(photo, recipe) }
-                model.saveDraft = { recipe in try? await store.updateRecipe(photo.id, recipe) }
+                model.saveDraft = { recipe in await app.saveRecipeDraft(photo, recipe) }
                 let i = proxy.safeAreaInsets
                 let longest = max(proxy.size.width + i.leading + i.trailing, proxy.size.height + i.top + i.bottom)
                 await model.start(previewDimension: EditorModel.previewDimension(longestEdge: longest, scale: displayScale))
@@ -88,13 +88,13 @@ struct EditorView: View {
 
     private var topBar: some View {
         HStack(spacing: 18) {
-            Button(action: cancel) { Text("Cancel").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
+            Button(action: cancel) { Text("Cancel").tapTarget() }
                 .font(.system(size: 16))
             Spacer()
             undoRedo
             moreMenu
             Spacer()
-            Button(action: done) { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
+            Button(action: done) { Text("Done").tapTarget() }
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.accent)
         }
@@ -134,9 +134,9 @@ struct EditorView: View {
     }
 
     @ViewBuilder private var undoRedo: some View {
-        Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44).contentShape(Rectangle()) }
+        Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").tapTarget() }
             .disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.35).accessibilityLabel("Undo")
-        Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44).contentShape(Rectangle()) }
+        Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward").tapTarget() }
             .disabled(!model.canRedo).opacity(model.canRedo ? 1 : 0.35).accessibilityLabel("Redo")
     }
 
@@ -144,7 +144,7 @@ struct EditorView: View {
         Menu {
             Button("Revert to original", role: .destructive) { withAnimation(.smooth) { model.revert() } }
                 .disabled(!model.isEdited)
-        } label: { Image(systemName: "ellipsis.circle").frame(width: 44, height: 44).contentShape(Rectangle()) }
+        } label: { Image(systemName: "ellipsis.circle").tapTarget() }
         .accessibilityLabel("More")
     }
 
@@ -259,8 +259,7 @@ struct LookPicker: View {
                         .foregroundStyle(selected ? .black : .white.opacity(0.75))
                         .padding(.horizontal, 18).padding(.vertical, 8)
                         .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.white.opacity(0.08)), in: Capsule())
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                        .tapTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -287,8 +286,7 @@ private struct CropTools: View {
                                 .foregroundStyle(selected ? .black : .white.opacity(0.8))
                                 .padding(.horizontal, 14).padding(.vertical, 8)
                                 .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.white.opacity(0.08)), in: Capsule())
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
+                                .tapTarget()
                         }
                         .buttonStyle(.plain)
                     }

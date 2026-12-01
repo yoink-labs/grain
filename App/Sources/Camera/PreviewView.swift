@@ -10,13 +10,15 @@ import SwiftUI
 /// Frames are mirrored by the camera that produced them (`LiveFrame.isFrontFacing`), never by
 /// the lens the user just picked, so a stale frame is never flipped. While a camera switch is
 /// pending, the last frame of the old camera is held and blurred; when the new camera's first
-/// frame arrives it cross-fades in.
+/// frame arrives it cross-fades in. `asMirror` shows every frame mirrored exactly once (the
+/// Duo's outer-display subject preview), whichever camera produced it.
 ///
 /// Draws only when there is something new: a new frame, a new size or rect, or a transition.
 struct PreviewView: UIViewRepresentable {
     let frames: PreviewFrameStore
     /// `.null` = fill the whole view.
     var imageRect: CGRect = .null
+    var asMirror = false
 
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: PreviewRenderer.device)
@@ -34,6 +36,7 @@ struct PreviewView: UIViewRepresentable {
 
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator.imageRect = imageRect
+        context.coordinator.asMirror = asMirror
     }
 
     func makeCoordinator() -> PreviewRenderer { PreviewRenderer(frames: frames) }
@@ -58,6 +61,7 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
 
     let frames: PreviewFrameStore
     var imageRect: CGRect = .null
+    var asMirror = false
 
     /// What's on screen: frame sequence (or -1 for the fully blurred held frame), size, rect.
     private var drawn: (key: Int, size: CGSize, rect: CGRect)?
@@ -100,13 +104,13 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
 
         var output: CIImage
         if switching, let held {
-            output = Self.compose(held, target: target, bounds: bounds, blur: 4 + 22 * blurT)
+            output = Self.compose(held, target: target, bounds: bounds, blur: 4 + 22 * blurT, asMirror: asMirror)
         } else if let held {
-            let old = Self.compose(held, target: target, bounds: bounds, blur: 26)
-            let new = Self.compose(frame, target: target, bounds: bounds, blur: 0)
+            let old = Self.compose(held, target: target, bounds: bounds, blur: 26, asMirror: asMirror)
+            let new = Self.compose(frame, target: target, bounds: bounds, blur: 0, asMirror: asMirror)
             output = old.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: new, kCIInputTimeKey: fadeT])
         } else {
-            output = Self.compose(frame, target: target, bounds: bounds, blur: 0)
+            output = Self.compose(frame, target: target, bounds: bounds, blur: 0, asMirror: asMirror)
         }
         output = output.composited(over: CIImage(color: .black)).cropped(to: bounds)
 
@@ -128,11 +132,11 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
 
     /// One frame, mirrored by its own camera, filled into `target`, over the ambient backdrop
     /// where it doesn't cover the view.
-    static func compose(_ frame: LiveFrame, target: CGRect, bounds: CGRect, blur: Double) -> CIImage {
+    static func compose(_ frame: LiveFrame, target: CGRect, bounds: CGRect, blur: Double, asMirror: Bool) -> CIImage {
         var image = frame.image
         let e = image.extent
         guard e.width > 0, e.height > 0 else { return CIImage(color: .black).cropped(to: bounds) }
-        if frame.isFrontFacing {
+        if frame.isFrontFacing || asMirror {
             image = image.transformed(by: CGAffineTransform(translationX: -e.midX, y: -e.midY)
                 .concatenating(CGAffineTransform(scaleX: -1, y: 1))
                 .concatenating(CGAffineTransform(translationX: e.midX, y: e.midY)))

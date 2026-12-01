@@ -31,7 +31,7 @@ final class AppModel {
         #if targetEnvironment(simulator)
         return makeMockSource()
         #else
-        if ProcessInfo.processInfo.arguments.contains("-mockCamera") { return makeMockSource() }
+        if LaunchFlags.mockCamera { return makeMockSource() }
         return AVCaptureSource()
         #endif
     }
@@ -41,14 +41,14 @@ final class AppModel {
     static func makeMockSource() -> any CaptureSource {
         var fixtures = (Bundle.main.urls(forResourcesWithExtension: "dng", subdirectory: "MockFixtures") ?? [])
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        if ProcessInfo.processInfo.arguments.contains("-mockDark"),
+        if LaunchFlags.mockDark,
            let night = fixtures.firstIndex(where: { $0.lastPathComponent.contains("night") }) {
             fixtures.insert(fixtures.remove(at: night), at: 0)
         } else if let lake = fixtures.firstIndex(where: { $0.lastPathComponent.contains("lake") }) {
             fixtures.insert(fixtures.remove(at: lake), at: 0)
         }
         // `-mockDark` keeps the night fixture whatever the orientation.
-        return MockCaptureSource(fixtures: fixtures, followsOrientation: !ProcessInfo.processInfo.arguments.contains("-mockDark"))
+        return MockCaptureSource(fixtures: fixtures, followsOrientation: !LaunchFlags.mockDark)
     }
 
     func start() async {
@@ -60,8 +60,6 @@ final class AppModel {
         } catch {
             print("Library load failed: \(error)")
         }
-        // First launch: onboarding asks for camera access, then starts the camera.
-        if settings.onboardingDone { await camera.start() }
         for photo in photos.prefix(24) { await loadThumbnail(photo) }
     }
 
@@ -74,6 +72,14 @@ final class AppModel {
             if settings.autoExport { await saveToPhotos(photo, quiet: true) }
         } catch {
             show(ToastMessage(text: "Couldn't save the photo"))
+        }
+    }
+
+    /// An editor draft: written to disk only, no thumbnail or library update (`updateRecipe`
+    /// does both when the editor closes).
+    func saveRecipeDraft(_ photo: StoredPhoto, _ recipe: EditRecipe) async {
+        do { try await store.updateRecipe(photo.id, recipe) } catch {
+            CrashReporting.breadcrumb("editor", "draft save failed: \(type(of: error))")
         }
     }
 

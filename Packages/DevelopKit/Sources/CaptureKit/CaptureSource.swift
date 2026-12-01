@@ -181,8 +181,3 @@ public protocol CaptureSource: AnyObject, Sendable {
     func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async
     func diagnostics() async -> CaptureDiagnostics
 }
-
-public extension CaptureSource {
-    func setInterfaceOrientation(_ orientation: ViewfinderOrientation) async {}
-    func diagnostics() async -> CaptureDiagnostics { CaptureDiagnostics() }
-}

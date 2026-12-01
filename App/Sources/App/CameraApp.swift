@@ -36,12 +36,11 @@ struct RootView: View {
                                                   set: { if !$0 { model.settings.onboardingDone = true } })) {
                 OnboardingView()
             }
-            // The camera runs while it's on screen: started once onboarding has asked for
-            // access, retried whenever the app becomes active (e.g. access granted in Settings,
-            // or a start that failed), paused under the gallery and editor.
-            .onChange(of: scenePhase) { syncCamera() }
-            .onChange(of: showGallery) { syncCamera() }
-            .onChange(of: model.settings.onboardingDone) { syncCamera() }
+            // The camera runs while it's on screen: once onboarding has asked for access, and
+            // not under the gallery and editor. Becoming active retries a start that failed
+            // (e.g. access granted in Settings).
+            .onChange(of: cameraWanted, initial: true) { syncCamera() }
+            .onChange(of: scenePhase) { if scenePhase == .active { syncCamera() } }
             .onChange(of: camera.message) { _, message in
                 guard let message else { return }
                 model.show(ToastMessage(text: message))
@@ -49,10 +48,10 @@ struct RootView: View {
             }
     }
 
+    private var cameraWanted: Bool { model.settings.onboardingDone && !showGallery }
+
     private func syncCamera() {
-        guard model.settings.onboardingDone, scenePhase == .active else { return }
-        let camera = model.camera
-        Task { showGallery ? await camera.stop() : await camera.start() }
+        model.camera.setWanted(cameraWanted)
     }
 }
 

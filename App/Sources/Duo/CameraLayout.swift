@@ -28,3 +28,27 @@ enum FoldReader {
         return nil
     }
 }
+
+/// Camera cutouts and other occlusions (iOS 27.1 reserved regions), for the camera and the
+/// editor.
+enum OcclusionReader {
+    /// A side safe inset at least this wide is a reserved strip (the Duo outer display's
+    /// island side); the editor puts its actions there.
+    static let sideStripMinWidth: CGFloat = 44
+
+    /// Active occlusions in full-screen coordinates (the proxy reports them relative to its safe area).
+    static func regions(_ proxy: GeometryProxy) -> [CGRect] {
+        if #available(iOS 27.1, *) {
+            let i = proxy.safeAreaInsets
+            return proxy.reservedRegions(kind: .occlusion).filter(\.isActive)
+                .map { $0.frame.offsetBy(dx: i.leading, dy: i.top) }
+        }
+        return []
+    }
+
+    /// Top inset to respect. With occlusion info, only what the occlusions need (side cutouts
+    /// don't push everything down); otherwise the system's top safe inset.
+    static func topInset(insets: EdgeInsets, occlusions: [CGRect]) -> CGFloat {
+        occlusions.isEmpty ? insets.top : min(insets.top, occlusions.map(\.maxY).min() ?? insets.top)
+    }
+}

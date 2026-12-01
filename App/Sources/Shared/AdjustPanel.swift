@@ -185,8 +185,7 @@ struct GrainSizePicker: View {
                             .foregroundStyle(selected ? .black : .white.opacity(0.75))
                             .padding(.horizontal, 10).frame(height: 28)
                             .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.white.opacity(0.08)), in: Capsule())
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                            .tapTarget()
                     }
                     .buttonStyle(.plain)
                 }
@@ -214,8 +213,7 @@ struct OptionRow<T: Hashable>: View {
                             .foregroundStyle(selected ? .black : .white.opacity(0.75))
                             .padding(.horizontal, 10).frame(height: 28)
                             .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.white.opacity(0.08)), in: Capsule())
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                            .tapTarget()
                     }
                     .buttonStyle(.plain)
                 }

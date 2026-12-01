@@ -103,7 +103,6 @@ struct ViewfinderGeometryTests {
         #expect(same(c.rotated(quarterTurns: 4), c))
         #expect(same(c.rotated(quarterTurns: 1), CropRect(x: 0.4, y: 0.1, width: 0.4, height: 0.3)))
         #expect(same(c.rotated(quarterTurns: 1).rotated(quarterTurns: 3), c))
-        #expect(same(c.mirrored, CropRect(x: 0.6, y: 0.2, width: 0.3, height: 0.4)))
     }
 }
 

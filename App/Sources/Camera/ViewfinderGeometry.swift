@@ -1,11 +1,10 @@
 import CoreGraphics
 import DevelopCore
-import SwiftUI
 
 /// Where the live camera frame and the photo sit on screen (pure; unit-tested).
 ///
 /// The viewfinder fills the whole screen, like the system camera, whenever that hides only a
-/// little of the camera frame (every iPhone Duo screen and pose, iPad, phones in 16:9).
+/// little of the camera frame (every iPhone Duo screen and pose, iPad).
 /// What you see is what you get: `photo` is exactly the region that is saved. Anything on
 /// screen outside it is dimmed, and the photo's crop (`crop`) goes into the recipe, so the
 /// developed photo never shows area that wasn't in the viewfinder. The RAW original keeps the
@@ -78,9 +77,4 @@ struct ViewfinderGeometry: Equatable {
         guard rect.width > 0, rect.height > 0, !visible.isNull else { return 1 }
         return 1 - Double((visible.width * visible.height) / (rect.width * rect.height))
     }
-}
-
-/// Side safe inset at least this wide counts as a reserved strip (Duo outer display's island).
-enum CompactFrame {
-    static let railMinInset: CGFloat = 44
 }

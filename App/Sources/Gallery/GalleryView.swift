@@ -484,7 +484,7 @@ struct PhotoInfoSheet: View {
                 }
                 Section("Look") {
                     LabeledContent("Look", value: "\(photo.recipe.look.displayName) v\(photo.recipe.lookVersion)")
-                    LabeledContent("Edited", value: photo.recipe.adjustments.isZero && photo.recipe.crop == nil ? "No" : "Yes")
+                    LabeledContent("Edited", value: photo.recipe.isEdited ? "Yes" : "No")
                     LabeledContent("Saved to Photos", value: photo.meta.exportedToPhotos ? "Yes" : "No")
                 }
             }

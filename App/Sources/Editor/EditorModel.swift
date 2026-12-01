@@ -87,10 +87,7 @@ final class EditorModel {
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
-    var isEdited: Bool {
-        !recipe.adjustments.isZero || recipe.crop != nil || recipe.orientation != ImageOrientation()
-            || recipe.sharpen != .standard || recipe.noiseReduction != .auto
-    }
+    var isEdited: Bool { recipe.isEdited }
 
     func undo() {
         guard let previous = undoStack.popLast() else { return }
@@ -106,11 +103,13 @@ final class EditorModel {
         cropPreset = CropPreset.matching(recipe.crop)
     }
 
-    /// Back to the look as shot: no adjustments, no crop.
+    /// Back to the look as shot: no adjustments, the viewfinder's framing.
     func revert() {
         lastChange = 0
-        recipe = EditRecipe(look: opening.look, lookVersion: opening.lookVersion, grainSeed: opening.grainSeed)
-        cropPreset = .original
+        var asShot = EditRecipe(look: opening.look, lookVersion: opening.lookVersion, crop: opening.shotCrop, grainSeed: opening.grainSeed)
+        asShot.shotCrop = opening.shotCrop
+        recipe = asShot
+        cropPreset = CropPreset.matching(recipe.crop)
     }
 
     /// Cancel: restore the recipe the editor opened with.
@@ -142,7 +141,11 @@ final class EditorModel {
     func rotate() {
         lastChange = 0
         recipe.orientation.quarterTurns = (recipe.orientation.quarterTurns + 1) % 4
-        applyCrop(cropPreset ?? .original)
+        if let preset = cropPreset {
+            applyCrop(preset)
+        } else {
+            recipe.crop = recipe.crop?.rotated(quarterTurns: 1)   // a free crop (e.g. as shot) turns with the image
+        }
     }
 
     func flipHorizontal() { lastChange = 0; recipe.orientation.flipHorizontal.toggle() }
@@ -242,10 +245,14 @@ final class EditorModel {
         neutralImage = await Task.detached(priority: .userInitiated) { Self.image(session, recipe) }.value
     }
 
+    /// Drafts are written one after another: each waits for the one before, so a write that
+    /// was already under way always lands before Cancel or Done writes the final recipe.
     private func scheduleSave() {
-        saveTask?.cancel()
+        let previous = saveTask
+        previous?.cancel()
         let recipe = self.recipe
         saveTask = Task { [weak self] in
+            await previous?.value
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled, let self else { return }
             await self.saveDraft(recipe)
@@ -253,7 +260,7 @@ final class EditorModel {
         }
     }
 
-    /// Drops a pending draft and waits for one already being written.
+    /// Drops a pending draft and waits for any already being written.
     private func settleDraft() async {
         saveTask?.cancel()
         await saveTask?.value

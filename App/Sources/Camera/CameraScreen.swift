@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The camera, like the system camera: the viewfinder fills the whole screen in every
 /// orientation and on every screen (iPhone, iPhone Duo inner and outer, iPad), and every
-/// control floats over it. No sidebars, no filmstrip; the last shot is a small button.
+/// control floats over it; the last shot is a small button.
 struct CameraScreen: View {
     @Environment(AppModel.self) private var app
     @Binding var showGallery: Bool
@@ -24,7 +24,9 @@ struct CameraScreen: View {
                                         insets: EdgeInsets(top: OcclusionReader.topInset(insets: i, occlusions: occlusions),
                                                            leading: i.leading, bottom: i.bottom, trailing: i.trailing))
                         .ignoresSafeArea()
-                case .tripod: TripodCameraLayout(showGallery: $showGallery)
+                case .tripod:
+                    // Only chosen when the system reports a fold (iOS 27.1+).
+                    if #available(iOS 27.1, *) { TripodCameraLayout(showGallery: $showGallery) }
                 }
             }
             .animation(.smooth(duration: 0.35), value: kind)
@@ -34,13 +36,13 @@ struct CameraScreen: View {
             .overlay {
                 // `-subjectPreviewDemo`: the outer-display accessory's content, full screen, for
                 // checking it where the system won't present the accessory (the Simulator).
-                if SubjectPreview.demo { SubjectPreview(camera: camera) }
+                if LaunchFlags.subjectPreviewDemo { SubjectPreview(camera: camera) }
             }
         }
         .background(InterfaceOrientationReader { camera.setInterfaceOrientation($0) })
         // Volume buttons (and Camera Control) take a photo, as in the system camera.
         .onCameraCaptureEvent(isEnabled: app.settings.volumeButtonsCapture && camera.isRunning && !showGallery) { event in
-            if event.phase == .ended { camera.shutterPressed() }
+            if event.phase == .ended { camera.captureEventPressed() }
         }
         .modifier(SubjectPreviewAccessory(camera: camera))
         .statusBarHidden()
@@ -57,6 +59,11 @@ struct CameraOverlayLayout: View {
 
     static let topBarHeight: CGFloat = 52
     static let bottomControlsHeight: CGFloat = 196
+    /// Landscape: the settings column on the leading edge, the shutter column on the trailing
+    /// edge, and the lens pills along the bottom.
+    static let landscapeLeading: CGFloat = 64
+    static let landscapeTrailing: CGFloat = 112
+    static let landscapeBottom: CGFloat = 64
 
     var body: some View {
         let camera = app.camera
@@ -87,7 +94,8 @@ struct CameraOverlayLayout: View {
     /// Space the floating controls cover, so badges and banners stay clear of them.
     private func clearInsets(landscape: Bool) -> EdgeInsets {
         landscape
-            ? EdgeInsets(top: insets.top, leading: insets.leading + 64, bottom: insets.bottom + 64, trailing: insets.trailing + 112)
+            ? EdgeInsets(top: insets.top, leading: insets.leading + Self.landscapeLeading, bottom: insets.bottom + Self.landscapeBottom,
+                         trailing: insets.trailing + Self.landscapeTrailing)
             : EdgeInsets(top: insets.top + Self.topBarHeight, leading: 0, bottom: insets.bottom + Self.bottomControlsHeight, trailing: 0)
     }
 }
@@ -129,8 +137,8 @@ struct PortraitControls: View {
                 }
                 .padding(.bottom, insets.bottom + 8)
             }
-            // Controls stay inside the safe area: the Duo outer display's side strip (status
-            // island, camera) takes touches for the system, so a button there never fires.
+            // Controls stay inside the safe area: at the bottom of the Duo outer display's side
+            // strip the system took the flip button's touches (the system gesture won).
             .padding(.leading, insets.leading)
             .padding(.trailing, insets.trailing)
         }
@@ -180,28 +188,9 @@ struct LandscapeControls: View {
                 LensPills(camera: camera)
                     .padding(.bottom, insets.bottom + 14)
             }
-            .padding(.leading, insets.leading + 64)
-            .padding(.trailing, insets.trailing + 112)
+            .padding(.leading, insets.leading + CameraOverlayLayout.landscapeLeading)
+            .padding(.trailing, insets.trailing + CameraOverlayLayout.landscapeTrailing)
         }
-    }
-}
-
-/// Camera cutouts and other occlusions (iOS 27.1 reserved regions), in this view's coordinates.
-enum OcclusionReader {
-    /// Active occlusions in full-screen coordinates (the proxy reports them relative to its safe area).
-    static func regions(_ proxy: GeometryProxy) -> [CGRect] {
-        if #available(iOS 27.1, *) {
-            let i = proxy.safeAreaInsets
-            return proxy.reservedRegions(kind: .occlusion).filter(\.isActive)
-                .map { $0.frame.offsetBy(dx: i.leading, dy: i.top) }
-        }
-        return []
-    }
-
-    /// Top inset to respect. With occlusion info, only what the occlusions need (side cutouts
-    /// don't push everything down); otherwise the system's top safe inset.
-    static func topInset(insets: EdgeInsets, occlusions: [CGRect]) -> CGFloat {
-        occlusions.isEmpty ? insets.top : min(insets.top, occlusions.map(\.maxY).min() ?? insets.top)
     }
 }
 
@@ -243,23 +232,20 @@ struct InterfaceOrientationReader: UIViewRepresentable {
 
 // MARK: - Tripod (Duo Seated: viewfinder above the fold, controls below)
 
+@available(iOS 27.1, *)
 struct TripodCameraLayout: View {
     @Environment(AppModel.self) private var app
     @Binding var showGallery: Bool
 
     var body: some View {
         let camera = app.camera
-        if #available(iOS 27.1, *) {
-            ArrangementView {
-                Viewfinder(camera: camera)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } secondary: {
-                TripodControls(camera: camera, showGallery: $showGallery)
-            }
-            .arrangementViewStyle(.split)
-        } else {
-            CameraOverlayLayout(showGallery: $showGallery, insets: EdgeInsets())
+        ArrangementView {
+            Viewfinder(camera: camera)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } secondary: {
+            TripodControls(camera: camera, showGallery: $showGallery)
         }
+        .arrangementViewStyle(.split)
     }
 }
 
@@ -316,13 +302,11 @@ struct SubjectPreviewAccessory: ViewModifier {
 /// The outer display: the live look as a mirror, the countdown, and a shutter for rear-camera
 /// selfies (the person in front of the outer display takes the photo).
 struct SubjectPreview: View {
-    static let demo = ProcessInfo.processInfo.arguments.contains("-subjectPreviewDemo")
     let camera: CameraModel
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                PreviewView(frames: camera.frames)
-                    .scaleEffect(x: -1, y: 1)   // a mirror for the person looking at it
+                PreviewView(frames: camera.frames, asMirror: true)   // a mirror for the person looking at it
                     .accessibilityLabel("Subject preview")
                 if let n = camera.countdown {
                     Text("\(n)")
@@ -340,15 +324,15 @@ struct SubjectPreview: View {
         }
         .ignoresSafeArea()
         .background(Color.black)
-        .onCameraCaptureEvent(isEnabled: camera.isRunning) { event in
-            if event.phase == .ended { camera.shutterPressed() }
+        .onCameraCaptureEvent(isEnabled: camera.settings.volumeButtonsCapture && camera.isRunning) { event in
+            if event.phase == .ended { camera.captureEventPressed() }
         }
     }
 }
 
-/// `-layoutDebug` launch argument: shows container size, safe-area insets and reserved regions.
+/// `-layoutDebug` (Debug builds): container size, safe-area insets and reserved regions.
 enum LayoutDebug {
-    static let enabled = ProcessInfo.processInfo.arguments.contains("-layoutDebug")
+    static let enabled = LaunchFlags.layoutDebug
 
     @MainActor static func overlay(_ proxy: GeometryProxy, kind: CameraLayoutKind) -> some View {
         var lines = [
