@@ -27,3 +27,9 @@ scripts/render-looks.sh              # re-render docs/look-tests/ and run fixtur
 - `App/`: the iOS app (target `CameraApp`). In the Simulator it uses the mock camera (Debug builds bundle three fixture DNGs).
 - Renaming the product: change `APP_DISPLAY_NAME` in `Config/Brand.xcconfig`. Nothing else holds the name.
 - Look tests: `docs/look-tests/README.md`. Layout screenshots: `docs/layout/`.
+
+## License
+
+Open source under the [MIT License](LICENSE). Three sample photos in
+`docs/look-tests/` are CC BY-SA 4.0 instead; their credits are in
+[`Fixtures/README.md`](Fixtures/README.md#licenses).
